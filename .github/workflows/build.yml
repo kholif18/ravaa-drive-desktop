@@ -39,10 +39,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -70,9 +70,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix ui
 
+      # CLI harus dijalankan dari src-tauri/: dari root repo, Tauri
+      # mengeksekusi beforeBuildCommand dengan cwd di ui/ sehingga
+      # `npm --prefix ./ui` menjadi ui/ui (terbukti gagal di run pertama).
       - name: Build Tauri bundle
         shell: bash
-        run: ui/node_modules/.bin/tauri build
+        working-directory: src-tauri
+        run: ../ui/node_modules/.bin/tauri build
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
