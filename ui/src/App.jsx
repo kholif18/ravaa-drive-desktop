@@ -954,7 +954,7 @@ export default function App() {
         )}
 
         {view === "status" && (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Sync status</h1>
               <p className="mt-1 text-sm text-[var(--fg)]">
@@ -964,7 +964,7 @@ export default function App() {
               </p>
             </header>
 
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <section className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4">
               <div className={glassPanel}>
                 <div className="text-xs font-semibold uppercase tracking-wider muted-text">
                   Connection
@@ -1023,7 +1023,7 @@ export default function App() {
               </div>
             </section>
 
-            <section className="flex flex-wrap gap-2">
+            <section className="flex shrink-0 flex-wrap gap-2">
               <button
                 className={btnPrimary}
                 onClick={handleSync}
@@ -1064,14 +1064,14 @@ export default function App() {
               </section>
             )}
 
-            <section className={glassPanel}>
+            <section className={`${glassPanel} flex shrink-0 flex-col`}>
               <h2 className="font-semibold">Pending queue</h2>
               {queue.length === 0 ? (
                 <p className={`mt-2 text-sm ${subText}`}>
                   Empty — every operation is confirmed by the server.
                 </p>
               ) : (
-                <ul className="mt-2 space-y-2 text-sm">
+                <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto pr-1 text-sm">
                   {queue.map((item) => (
                     <li
                       key={item.id}
@@ -1089,14 +1089,14 @@ export default function App() {
               )}
             </section>
 
-            <section className={glassPanel}>
+            <section className={`${glassPanel} flex min-h-0 flex-1 flex-col`}>
               <h2 className="font-semibold">Recent activity</h2>
               {(status?.recent_activity ?? []).length === 0 ? (
                 <p className={`mt-2 text-sm ${subText}`}>
                   No sync activity recorded yet.
                 </p>
               ) : (
-                <ul className="mt-2 space-y-2 text-sm">
+                <ul className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1 text-sm">
                   {(status?.recent_activity ?? []).map((item) => (
                     <li
                       key={item.id}
@@ -1112,12 +1112,12 @@ export default function App() {
               )}
             </section>
 
-            <footer className="text-xs muted-text">
+            <footer className="shrink-0 text-xs muted-text">
               While offline, local changes stay safe on disk and in the queue. This window is only
               a controller — the same sync engine as the CLI{" "}
               <code className="text-[var(--fg)]">ravaa-drive-desktop sync</code>.
             </footer>
-          </>
+          </div>
         )}
 
         {view === "konflik" && (
