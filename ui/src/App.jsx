@@ -681,7 +681,7 @@ export default function App() {
       : "bg-zinc-500";
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex h-screen overflow-hidden">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
       <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-4 glass-strong border-r p-4">
         <div className="flex items-center gap-3">
@@ -757,8 +757,8 @@ export default function App() {
       </aside>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
-      <div className="flex-1 min-w-0">
-      <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-5">
+      <div className="flex min-h-0 flex-1 flex-col min-w-0">
+      <main className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col space-y-4 overflow-y-auto p-5">
         {notice && (
           <div
             className={`flex items-start justify-between gap-3 ${
@@ -1031,7 +1031,7 @@ export default function App() {
               </p>
             </header>
 
-            <section className={glassPanel}>
+            <section className={`${glassPanel} flex min-h-0 flex-1 flex-col`}>
               <input
                 className={inputCls}
                 value={searchQuery}
@@ -1048,7 +1048,7 @@ export default function App() {
                   Tidak ada berkas yang cocok dengan pencarian.
                 </p>
               ) : (
-                <ul className="mt-3 max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                <ul className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
                   {visibleFiles.map((f) => (
                     <li
                       key={f.path}
