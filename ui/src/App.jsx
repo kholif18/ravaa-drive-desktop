@@ -1041,9 +1041,6 @@ export default function App() {
               <button className={btnGlass} onClick={handleTogglePause} disabled={!!busy}>
                 {paused ? "Resume" : "Pause"}
               </button>
-              <button className={btnGlass} onClick={handleTest} disabled={!!busy}>
-                Test connection
-              </button>
               <button className={btnGlass} onClick={handleOpenFolder} disabled={!!busy}>
                 Open folder
               </button>
@@ -1440,6 +1437,14 @@ export default function App() {
                   placeholder="https://drive.example.com"
                 />
               </div>
+              <button
+                type="button"
+                className={`${btnGlass} mt-3`}
+                onClick={handleTest}
+                disabled={!!busy}
+              >
+                {busy === "test" ? "Testing…" : "Test connection"}
+              </button>
             </section>
 
             <section className={glassPanel}>
