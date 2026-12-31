@@ -151,8 +151,12 @@ pub struct ServiceStatus {
     pub syncing: bool,
     /// Epoch detik sync terakhir yang berhasil jalan; `null` bila belum pernah.
     pub last_sync_at: Option<i64>,
-    /// Jumlah entri tersinkron di state.
+    /// Jumlah entri tersinkron di state (file + folder).
     pub entries: usize,
+    /// Jumlah file tersinkron saja (tanpa folder) — angka utama kartu
+    /// "Tersinkron" di UI, yang ditanyakan pengguna sebagai
+    /// "berapa file tersinkron".
+    pub files_synced: usize,
     /// Konflik orisinal yang tercatat di state (+ salinannya).
     pub conflicts: Vec<ConflictStatus>,
     /// Semua path salinan konflik (entri konflik tanpa server_id).
@@ -365,6 +369,10 @@ impl SyncService {
             syncing: self.is_syncing(),
             last_sync_at,
             entries: entries.len(),
+            files_synced: entries
+                .iter()
+                .filter(|e| e.kind == crate::state::EntryKind::File)
+                .count(),
             conflicts,
             conflict_copies,
             paused_prefixes,
@@ -607,6 +615,7 @@ mod tests {
         let service = SyncService::new(test_config(dir.path())).expect("service baru");
         let status = service.status().await.expect("status");
         assert_eq!(status.entries, 0);
+        assert_eq!(status.files_synced, 0);
         assert!(status.queue.is_empty());
         assert!(!status.paused);
 

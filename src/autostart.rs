@@ -130,7 +130,7 @@ fn linux_desktop_content(exec_path: &Path) -> String {
          Type=Application\n\
          Name={APP_NAME}\n\
          Comment=Sinkronisasi dua arah Ravaa Drive (folder lokal + API server)\n\
-         Exec=\"{exec}\"\n\
+         Exec=\"{exec}\" --hidden\n\
          Terminal=false\n\
          X-GNOME-Autostart-enabled=true\n\
          Categories=Network;FileTools;\n"
@@ -182,7 +182,7 @@ fn windows_set_enabled(exec_path: &Path, enabled: bool) -> Result<(), AutostartE
     if enabled {
         // Nilai Run berisi path berekstensi .exe (biasanya tanpa spasi
         // untuk binary kita); tetap bungkus tanda kutip agar aman.
-        let value = format!("\"{}\"", exec_path.display());
+        let value = format!("\"{}\" --hidden", exec_path.display());
         cmd.args([
             "add",
             RUN_KEY,
@@ -242,7 +242,7 @@ fn macos_plist_content(exec_path: &Path) -> String {
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n\
          \t<key>Label</key><string>com.ravaa.drive-desktop</string>\n\
-         \t<key>ProgramArguments</key>\n\t<array><string>{exec}</string></array>\n\
+         \t<key>ProgramArguments</key>\n\t<array><string>{exec}</string><string>--hidden</string></array>\n\
          \t<key>RunAtLoad</key><true/>\n\
          </dict>\n</plist>\n"
     )
@@ -305,6 +305,10 @@ mod tests {
         let content = std::fs::read_to_string(&file).expect("baca .desktop");
         assert!(content.contains("Type=Application"));
         assert!(content.contains("X-GNOME-Autostart-enabled=true"));
+        assert!(
+            content.contains(" --hidden"),
+            "autostart harus mulai tersembunyi di tray: {content}"
+        );
         assert!(
             content.contains("ravaa drive desktop"),
             "Exec harus berisi path"

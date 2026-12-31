@@ -707,11 +707,19 @@ export default function App() {
               </div>
               <div className={glassPanel}>
                 <div className="text-xs font-semibold uppercase tracking-wider muted-text">
-                  Antrean
+                  Tersinkron
                 </div>
-                <div className="mt-1 font-semibold">{queue.length} operasi</div>
+                <div className="mt-1 text-[15px] font-semibold">
+                  {status ? `${status.files_synced ?? status.entries} file` : "…"}
+                </div>
                 <div className={`mt-1 ${subText}`}>
-                  {status ? `${status.entries} entri tersinkron` : "memuat…"}
+                  {status
+                    ? `${status.entries} entri · ${
+                        queue.length > 0
+                          ? `${queue.length} operasi menunggu`
+                          : "semua tersinkron"
+                      }`
+                    : "memuat…"}
                 </div>
               </div>
               <div className={glassPanel}>

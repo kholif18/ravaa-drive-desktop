@@ -88,6 +88,14 @@ fn load_config() -> DevConfig {
     }
 }
 
+/// Diluncurkan lewat entry autostart? Entry autostart selalu membawa
+/// `--hidden` agar aplikasi langsung bersembunyi di tray tanpa
+/// memunculkan jendela saat komputer baru menyala/login.
+/// Peluncuran manual (ikon aplikasi) tidak membawa flag ini.
+fn launched_hidden() -> bool {
+    std::env::args().any(|arg| arg == "--hidden" || arg == "--tray")
+}
+
 fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
@@ -259,6 +267,17 @@ pub fn run() {
                 )
                 .await;
             });
+
+            // Jendela dibuat tidak terlihat (visible:false di conf):
+            // hanya tampilkan pada peluncuran manual. Autostart
+            // (--hidden) tetap di tray; klik kedua pada ikon aplikasi
+            // menampilkannya lewat callback single-instance.
+            if !launched_hidden() {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
