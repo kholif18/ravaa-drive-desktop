@@ -1,113 +1,132 @@
-# ravaa-drive-desktop
+# Ravaa Drive Desktop
 
-Aplikasi desktop Ravaa Drive — **sync dua arah + offline** untuk Windows (Linux/macOS menyusul).
+Aplikasi desktop untuk Ravaa Drive: satu folder lokal biasa di komputermu
+(default `~/Ravaa Drive`, di Windows `Documents\Ravaa Drive`) yang
+disinkronkan dua arah ke server `ravaa-drive-rs` lewat API resmi server.
+File benar-benar ada di disk, jadi selalu bisa dibuka saat offline, muncul
+di sidebar file manager seperti folder biasa, dan perubahanmu terunggah
+otomatis begitu kembali online. Sebaliknya, perubahan di server dan dari
+perangkat lain terunduh otomatis.
 
-Folder lokal biasa (`Documents\Ravaa Drive`), bukan drive virtual/WebDAV mount:
-file benar-benar ada di disk sehingga selalu bisa dibuka offline, muncul di
-sidebar file manager, dan dikirim/diambil otomatis saat online.
+![Ravaa Drive Desktop](docs/preview.png)
 
-Repo ini **terpisah** dari server `ravaa-drive-rs`. Server tidak diubah untuk
-MVP — client ini memakai API yang sudah ada:
+## Kegunaan
 
-- `GET /api/files?folderId=…` — listing (cursor pagination, maks 100/halaman)
-- `POST /api/files/upload` — multipart upload (field `file`, `folderId`, `mode`)
-- `GET /api/files/{id}/raw` — download (Range didukung)
-- `POST /api/folders`, `PATCH /api/files/{id}`, `/copy`, `/bulk-move`, `/bulk-delete`
-- Metadata per file sudah membawa `contentHash`, `fileSize`, `updatedAt`, `mimeType`
-- Auth: `Authorization: Bearer ravaa_…` (token per perangkat, scope `drive`)
-
-## Status
-
-**Roadmap M0–M5 selesai dibangun** (fondasi API → sync CLI dua arah →
-UI Tauri + keyring + autostart + tray → watcher/offline daemon →
-konflik keep-both + resolusi manual → selective sync + paket
-distribusi/CI). Yang tersisa sebagai tindak lanjut, bukan fitur baru:
-menjalankan workflow CI sekali (repo belum di-push) untuk membuktikan
-paket Windows/macOS, verifikasi install + autostart di mesin Windows
-sungguhan, dan optimasi listing inkremental di server bila folder
-tumbuh besar. Detail per milestone ada di `ROADMAP.md`.
-Lihat `ROADMAP.md` untuk tahapan dan `docs/DESKTOP-MVP.md` untuk
-spesifikasi lengkap: arsitektur, kebijakan konflik, dan tahapan.
-
-### Menjalankan dev (CLI)
-
-```bash
-export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$PATH
-cargo build
-# Token dev: env (didahulukan) atau file ./rt.txt mode 600 (isi: token saja)
-export RAVA_SERVER_URL="http://127.0.0.1:2713"   # default bila kosong
-export RAVA_TOKEN="ravaa_..."                    # token perangkat scope drive
-./target/debug/ravaa-drive-desktop whoami        # uji login (GET /api/auth/me)
-./target/debug/ravaa-drive-desktop list          # listing rekursif remote
-./target/debug/ravaa-drive-desktop plan          # rencana sync (laporan saja)
-./target/debug/ravaa-drive-desktop sync          # satu siklus sync dua arah
-./target/debug/ravaa-drive-desktop status        # antrean & konflik (lokal)
-./target/debug/ravaa-drive-desktop watch         # daemon: sync otomatis (Ctrl-C berhenti)
-./target/debug/ravaa-drive-desktop selective list|set <folder...> | clear  # selective sync
-
-cargo test   # unit + integration vs server fixture lokal
-# Fixture mencari binary server di $RAVA_SERVER_BIN, lalu fallback ke
-# ~/Projects/ravaa-drive-rs/target/debug/ravaa-drive (skip jelas bila tak ada).
-```
-
-State DB dev default di `~/.local/share/ravaa-drive/state.db` (Linux);
-timpa dengan `RAVA_STATE_DB`. Urutan sumber token: env `RAVA_TOKEN` →
-**keyring OS** → file `rt.txt` (mode 600, sisa dev).
-
-### Selective sync per folder (Milestone 5, opt-in)
-
-Default-nya **semua** folder disinkronkan. Pilihan folder terpilih
-disimpan di state DB dan hanya subtree itu yang masuk diff:
-
-```bash
-./target/debug/ravaa-drive-desktop selective set Dokumen Foto/Keluarga
-./target/debug/ravaa-drive-desktop selective list
-./target/debug/ravaa-drive-desktop selective clear   # kembali semua folder
-```
-
-Folder yang tidak terpilih **dibekukan apa adanya di kedua sisi** —
-tidak diunduh, tidak diunggah, dan mencabut/mengubah pilihan tidak
-pernah menghapus file di sisi mana pun. Di UI ada field teks daftar
-folder (satu per baris) di Pengaturan.
-
-Token ke keyring + autostart dari CLI (di mesin dev Linux ini terbukti
-jalan melawan `ksecretd`):
-
-```bash
-printf 'ravaa_...\n' | ./target/debug/ravaa-drive-desktop token set   # dari stdin
-./target/debug/ravaa-drive-desktop token status                       # hanya prefiks
-./target/debug/ravaa-drive-desktop autostart on|off|status
-```
-
-### Menjalankan UI Tauri (Milestone 2)
-
-Prasyarat Linux: `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `librsvg`,
-`libayatana-appindicator` (Arch: `pacman -S webkit2gtk-4.1 gtk3 libsoup3 librsvg libayatana-appindicator`).
-Di Windows cukup WebView2 Runtime.
-
-```bash
-cd ui && npm install && npm run build
-cd .. && cargo build --workspace   # engine CLI + shell Tauri
-cd src-tauri && ../ui/node_modules/.bin/tauri dev
-```
-
-Catatan mesin dev Linux ini saja: deps Tauri dipasang user-space di
-`~/.local/opt/tauri-deps` (tanpa sudo), jadi build/run perlu
-`PKG_CONFIG_PATH=$HOME/.local/opt/tauri-deps/usr/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$HOME/.local/opt/tauri-deps LD_LIBRARY_PATH=$HOME/.local/opt/tauri-deps/usr/lib`,
-dan menjalankan GUI-nya butuh bind-mount helper WebKit via namespace
-(`unshare -rm`) karena helper dicari di `/usr/lib/...`. Di mesin normal
-dengan paket sistem terpasang, semua itu tidak perlu.
-
-Paket installer dibangun CI (`.github/workflows/build.yml`) untuk
-**Linux dan Windows dulu** (macOS di-skip untuk sekarang, menyusul):
-push tag `v*` membuat GitHub Release berisi bundle Windows
-(`windows-latest`) dan Linux (deb/rpm/AppImage); jalan manual dari
-tab Actions hanya menghasilkan artefak. Lokal: `tauri build`
-(dari `src-tauri/`) menghasilkan bundle sesuai OS mesin ini. Belum ada
-code signing — Windows SmartScreen akan memperingatkan publisher tak
-dikenal sampai signing menyusul.
+- **Sinkron dua arah tanpa ribet.** Buat, ubah, pindah, dan hapus file di
+  folder lokal seperti biasa dari Explorer/Finder/Nautilus. Engine
+  memantau perubahan (watcher + scan berkala), mengunggah yang baru, dan
+  mengunduh perubahan dari server.
+- **Offline-first.** Saat tidak terhubung, semua operasi lokal masuk
+  antrean persisten di state database lokal dan terkirim otomatis begitu
+  koneksi pulih. Tidak ada asumsi "pasti terkirim" — state hanya maju
+  setelah server mengonfirmasi.
+- **Konflik tidak pernah menimpa diam-diam.** Bila file berubah di dua
+  sisi sekaligus, kedua versi dipertahankan (salinan lawan diberi label
+  waktu) dan tercatat di tab Conflicts untuk dipilih manual: versi lokal,
+  versi server, atau simpan keduanya.
+- **Riwayat versi file.** Setiap unggahan yang menimpa menyimpan versi
+  lama di server. Dari tab History kamu bisa melihat daftarnya,
+  memulihkan isi versi lama, atau mengunduhnya sebagai salinan.
+- **Shared with me.** Berkas dan folder yang dibagikan pengguna lain
+  kepadamu tampil di tab *Shared with me*; unduh salinannya ke
+  `~/Downloads/Ravaa` (salinan tidak ikut terunggah ke drive-mu).
+- **Kuota penyimpanan.** Footer sidebar menampilkan pemakaian akun
+  (terpakai dari total) yang dihitung server dari berkas aktif dan
+  versinya.
+- **Pengaturan lanjutan secukupnya.** Selective sync per folder,
+  `.ravaaignore` untuk pola abaikan, `.ravaapause` untuk menjeda folder
+  tertentu, autostart, dan token per perangkat yang hanya disimpan di
+  keyring OS.
+- **Update dari dalam aplikasi.** Release ditandatangani dan diterbitkan
+  lewat GitHub Releases; AppImage (Linux) dan installer NSIS (Windows)
+  bisa memperbarui diri langsung dari Settings. Paket `.deb`/`.rpm`
+  diperbarui dengan mengunduh paket terbaru.
+- **Folder kosong ikut dipertahankan**, sama seperti di server.
 
 ## Bukan ini
 
-- Bukan WebDAV (itu untuk Dolphin/Nautilus/Finder/Explorer biasa di server).
-- Bukan drive virtual ProjFS/Dokan — sengaja folder lokal agar offline andal.
+- Bukan drive virtual (bukan ProjFS/Dokan/FUSE) dan bukan mount WebDAV.
+  Alasannya sederhana: file lokal asli selalu bisa dibuka offline dan
+  tidak bergantung pada mount yang bisa gagal tersambung. Akses WebDAV
+  di server tetap ada untuk file manager biasa — jalur terpisah.
+- Bukan pengganti web UI server. Administrasi akun, pembuatan pengguna,
+  dan pengelolaan share milikmu sendiri (*My Shares*) tetap dilakukan
+  dari web.
+
+## Cara kerja singkat
+
+- Transport adalah API HTTPS server dengan Bearer token `ravaa_...`
+  scope `drive`: listing dengan cursor pagination, upload multipart,
+  download raw dengan Range, serta endpoint folder, rename, trash,
+  copy/move, versi file, shared, dan statistik penyimpanan yang sudah ada.
+- Engine membandingkan tiga sisi — lokal, state terakhir tersinkron
+  (*base*), dan remote — berbasis hash SHA-256 (hash server boleh kosong,
+  diperlakukan sebagai tidak diketahui, bukan "sama").
+- Semua operasi masuk antrean persisten SQLite dan dieksekusi dari sana:
+  unduhan ditulis ke file `.part` lalu di-rename; update state DB terjadi
+  bersamaan setelah server mengonfirmasi.
+- Satu aplikasi melayani satu akun aktif dalam satu waktu. Ganti akun
+  lewat Sign out lalu Sign in sebagai pengguna lain di Settings; token
+  lama dihapus dari keyring dan state sinkron akun lama dibuang (berkas
+  lokalmu tidak disentuh).
+
+## Instalasi
+
+Unduh installer terbaru dari halaman GitHub Releases repo ini:
+Windows `.exe` (NSIS) atau Linux AppImage/`.deb`/`.rpm` (x86_64).
+macOS belum didukung.
+
+Langkah pertama:
+
+1. Jalankan aplikasi, buka **Settings**.
+2. Isi URL server Ravaa Drive milikmu.
+3. Sign in dengan email dan password akunmu — token perangkat dibuat
+   otomatis dan hanya disimpan di keyring OS (Windows Credential
+   Manager, Linux Secret Service, macOS Keychain). Alternatifnya,
+   tempel token perangkat yang dibuat admin di panel server.
+4. Folder sinkron dibuat otomatis bila belum ada; sesuaikan lewat
+   *Choose…* bila perlu. Isi folder akan disinkronkan dari server.
+
+Variabel lingkungan untuk CLI/dev opsional: `RAVA_SERVER_URL`,
+`RAVA_TOKEN`, `RAVA_TOKEN_FILE`, `RAVA_SYNC_DIR`, `RAVA_STATE_DB`.
+
+## Menjalankan dari source
+
+Prasyarat: Rust toolchain, Node.js/npm. Di Linux juga perlu
+`webkit2gtk-4.1`, `gtk3`, `libsoup3`, `librsvg`, dan
+`libayatana-appindicator` (di Arch:
+`pacman -S webkit2gtk-4.1 gtk3 libsoup3 librsvg libayatana-appindicator`).
+Di Windows cukup WebView2 Runtime.
+
+```bash
+export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$PATH
+cargo test                                        # unit + integration vs fixture lokal
+cd ui && npm install && npm run build
+cd .. && cargo build --workspace                  # engine CLI + shell Tauri
+cd src-tauri && ../ui/node_modules/.bin/tauri dev
+```
+
+CLI yang sama memakai engine yang sama dengan aplikasi:
+
+```bash
+./target/debug/ravaa-drive-desktop whoami     # uji login (GET /api/auth/me)
+./target/debug/ravaa-drive-desktop list       # listing rekursif remote
+./target/debug/ravaa-drive-desktop plan       # rencana sync (laporan saja)
+./target/debug/ravaa-drive-desktop sync       # satu siklus sync dua arah
+./target/debug/ravaa-drive-desktop status     # antrean & konflik (lokal)
+./target/debug/ravaa-drive-desktop watch      # daemon watcher (Ctrl-C berhenti)
+./target/debug/ravaa-drive-desktop selective list|set <folder...> | clear
+./target/debug/ravaa-drive-desktop token set|status|delete
+./target/debug/ravaa-drive-desktop autostart on|off|status
+```
+
+## Status
+
+Versi saat ini `v0.1.6` untuk Windows dan Linux. Rincian tahapan ada di
+[`ROADMAP.md`](ROADMAP.md) dan spesifikasi desain di
+[`docs/DESKTOP-MVP.md`](docs/DESKTOP-MVP.md).
+
+Batasan saat ini: belum ada dukungan macOS, pengelolaan *My Shares* dan
+penghapusan versi lama masih dari web/server, dan listing remote masih
+penuh tiap siklus (listing inkremental berdasarkan `updatedAt` direncanakan
+di server bila folder tumbuh besar).
