@@ -17,6 +17,10 @@
   --accent-hover: #2563eb;
   --card-bg: rgba(255, 255, 255, 0.04);
   --card-border: rgba(255, 255, 255, 0.06);
+  --btn-bg: #2b2b2b;
+  --btn-bg-hover: #3a3a3a;
+  --btn-bg-active: #1f1f1f;
+  --btn-border: rgba(255, 255, 255, 0.16);
   --panel: rgba(10, 10, 10, 0.8);
   --input-bg: rgba(255, 255, 255, 0.04);
   --glow-1: rgba(59, 130, 246, 0.22);
@@ -32,6 +36,10 @@
   --accent-hover: #1d4ed8;
   --card-bg: rgba(255, 255, 255, 0.65);
   --card-border: rgba(0, 0, 0, 0.08);
+  --btn-bg: #ffffff;
+  --btn-bg-hover: #edf1f6;
+  --btn-bg-active: #dbe4ee;
+  --btn-border: rgba(15, 23, 42, 0.22);
   --panel: rgba(255, 255, 255, 0.75);
   --input-bg: rgba(255, 255, 255, 0.7);
   --glow-1: rgba(59, 130, 246, 0.18);
@@ -71,51 +79,52 @@ body {
   border-color: var(--card-border);
   backdrop-filter: blur(12px);
 }
+/* Tombol ala UI window native desktop (bukan web): solid datar
+   tanpa blur/glow, border tegas. Hover hanya mengganti warna solid,
+   ditekan tampak tenggelam (inset) tanpa berpindah posisi, dan
+   fokus keyboard berupa garis aksen di DALAM tombol — seperti
+   focus-rectangle aplikasi desktop — bukan halo glow ala web. */
 .btn-glass {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
   color: var(--fg);
-  backdrop-filter: blur(12px);
 }
-/* Umpan balik tombol untuk semua tombol bergaya komponen di atas:
-   HANYA warna/brightness yang berubah — posisi tombol tidak pernah
-   digeser/di-scale. Hover lebih terang, :active (sedang ditekan)
-   lebih gelap, dan :focus-visible memberi cincin aksen yang tetap
-   terlihat sesudah klik/keyboard sampai fokus pindah. */
+.btn-accent {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: #fff;
+}
 .btn-glass,
 .btn-accent,
 .nav-item {
   transition:
-    filter 180ms ease,
-    background-color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    opacity 180ms ease;
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+.btn-glass:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+}
+.btn-accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .btn-glass:active:not(:disabled),
-.btn-accent:active:not(:disabled),
 .nav-item:active:not(:disabled) {
+  background: var(--btn-bg-active);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.btn-accent:active:not(:disabled) {
   filter: brightness(0.9);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 .btn-glass:focus-visible,
 .btn-accent:focus-visible,
 .nav-item:focus-visible,
 button:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 2px var(--bg),
-    0 0 0 4px var(--accent);
-}
-.btn-glass:hover:not(:disabled) {
-  filter: brightness(1.18);
-}
-.btn-accent {
-  background: var(--accent);
-  color: #fff;
-}
-.btn-accent:hover:not(:disabled) {
-  background: var(--accent-hover);
-  filter: brightness(1.08);
+  outline: 1px solid var(--accent);
+  outline-offset: -4px;
 }
 @media (prefers-reduced-motion: reduce) {
   .btn-glass,
@@ -126,16 +135,14 @@ button:focus-visible {
 }
 .input-glass {
   background: var(--input-bg);
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--btn-border);
   color: var(--fg);
-  backdrop-filter: blur(12px);
 }
 .input-glass::placeholder {
   color: var(--muted);
 }
 .input-glass:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
   outline: none;
 }
 .nav-item {
@@ -143,13 +150,13 @@ button:focus-visible {
   border: 1px solid transparent;
 }
 .nav-item:hover {
-  background: var(--card-bg);
+  background: var(--btn-bg-hover);
+  color: var(--fg);
 }
 .nav-item-active {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-border);
   color: var(--fg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .muted-text {
   color: var(--muted);

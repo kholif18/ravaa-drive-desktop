@@ -16,11 +16,11 @@ import logoUrl from "./assets/logo.png";
 const glassPanel =
   "glass-panel rounded-2xl p-4";
 const btnPrimary =
-  "btn-accent rounded-xl px-3.5 py-1.5 text-sm font-semibold shadow-lg shadow-black/30 transition disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
+  "btn-accent rounded-md px-3.5 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
 const btnGlass =
-  "btn-glass rounded-xl px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
+  "btn-glass rounded-md px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "input-glass w-full rounded-xl px-3 py-2 text-sm transition";
+  "input-glass w-full rounded-md px-3 py-2 text-sm transition";
 const labelCls = "mb-1.5 block text-sm font-medium";
 const subText = "text-xs muted-text";
 
@@ -184,7 +184,7 @@ function PasswordInput({
         onClick={onToggle}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         title={visible ? "Sembunyikan password" : "Tampilkan password"}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:bg-white/10 hover:text-[var(--fg)] active:bg-white/20"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 muted-text transition hover:bg-[var(--btn-bg-hover)] hover:text-[var(--fg)] active:bg-[var(--btn-bg-active)]"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
       </button>
@@ -802,7 +802,7 @@ export default function App() {
           <img
             src={logoUrl}
             alt=""
-            className="h-9 w-9 shrink-0 drop-shadow-lg"
+            className="h-9 w-9 shrink-0"
           />
           <div className="min-w-0">
             <div className="truncate font-bold">Ravaa Drive</div>
@@ -825,7 +825,7 @@ export default function App() {
                     handleLoadShared();
                   }
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                className={`flex w-full items-center justify-between rounded-md px-3.5 py-2.5 text-left text-sm font-medium transition ${
                   active
                     ? "nav-item nav-item-active"
                     : "nav-item"
@@ -892,7 +892,7 @@ export default function App() {
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               aria-label={theme === "dark" ? "Tema terang" : "Tema gelap"}
               title={theme === "dark" ? "Tema terang" : "Tema gelap"}
-              className="btn-glass rounded-lg p-1.5"
+              className="btn-glass rounded-md p-1.5"
             >
               {theme === "dark" ? <SunIcon /> : <MoonIcon />}
             </button>
@@ -928,7 +928,7 @@ export default function App() {
             <button
               type="button"
               aria-label="Tutup notifikasi"
-              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:bg-white/10 hover:opacity-100 active:bg-white/20"
+              className="shrink-0 rounded-md px-1.5 leading-none opacity-70 transition hover:bg-[var(--btn-bg-hover)] hover:opacity-100 active:bg-[var(--btn-bg-active)]"
               onClick={() => setNotice(null)}
             >
               ×
