@@ -184,7 +184,7 @@ function PasswordInput({
         onClick={onToggle}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         title={visible ? "Sembunyikan password" : "Tampilkan password"}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:scale-110 hover:bg-white/10 hover:text-[var(--fg)] active:scale-90"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:bg-white/10 hover:text-[var(--fg)] active:bg-white/20"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
       </button>
@@ -928,7 +928,7 @@ export default function App() {
             <button
               type="button"
               aria-label="Tutup notifikasi"
-              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:scale-110 hover:bg-white/10 hover:opacity-100 active:scale-90"
+              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:bg-white/10 hover:opacity-100 active:bg-white/20"
               onClick={() => setNotice(null)}
             >
               ×
