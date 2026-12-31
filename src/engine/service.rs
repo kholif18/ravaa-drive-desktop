@@ -308,6 +308,12 @@ impl SyncService {
             }
         }
         let mut config = self.config.write().expect("config lock beracun");
+        // Akun/server berganti bila token eksplisit berbeda dari token
+        // berjalan, atau URL server berubah saat token lama ada.
+        let account_changed = !config.token.trim().is_empty()
+            && (token.as_deref().is_some_and(|t| t != config.token.as_str())
+                || crate::config::trim_trailing_slash(&server_url)
+                    != crate::config::trim_trailing_slash(&config.server_url));
         // Token tak dikirim pemanggil: pertahankan token berjalan, atau
         // bila belum punya, ambil dari keyring untuk URL ini (mis.
         // token diset lewat CLI/sesi sebelumnya untuk server yang sama).
@@ -335,6 +341,11 @@ impl SyncService {
                     .map_err(|e| ServiceError::Message(e.to_string()))?,
             )
         };
+        // Akun/server baru: buang keadaan sinkron akun lama (berkas
+        // lokal tetap; siklus berikut mendamaikan dari nol via hash).
+        if account_changed {
+            self.state.clear_sync_state()?;
+        }
         config.server_url = crate::config::trim_trailing_slash(&server_url);
         config.token = new_token;
         if config.token.trim().is_empty() {
@@ -346,6 +357,26 @@ impl SyncService {
         // Ingat URL server (bukan token — itu di keyring) agar restart
         // aplikasi bisa menemukan kembali token keyring untuk URL ini.
         self.state.set_meta("ui_server_url", &config.server_url)?;
+        Ok(())
+    }
+
+    /// Keluar dari akun saat ini: hapus token perangkat dari keyring OS
+    /// untuk server ini, kosongkan client di memori, dan jedakan engine
+    /// agar siklus latar tidak terus gagal. Berkas lokal dan state DB
+    /// dipertahankan — masuk lagi sebagai akun yang sama melanjutkan
+    /// seperti biasa; bila akun/server berbeda, `apply_credentials`
+    /// membuang keadaan lama saat token baru diterapkan.
+    pub fn logout(&self) -> Result<(), ServiceError> {
+        let server_url = self.config_snapshot().server_url;
+        crate::token_store::delete_token(&server_url)
+            .map_err(|e| ServiceError::Message(crate::token_store::friendly_message(&e)))?;
+        {
+            let mut config = self.config.write().expect("config lock beracun");
+            config.token.clear();
+            config.token_source = TokenSource::None;
+        }
+        *self.client.write().expect("client lock beracun") = None;
+        self.set_paused(true);
         Ok(())
     }
 
@@ -484,6 +515,8 @@ impl SyncService {
         crate::token_store::set_token(server_url, &login.token)
             .map_err(|e| ServiceError::Message(crate::token_store::friendly_message(&e)))?;
         self.apply_credentials(server_url.to_string(), Some(login.token))?;
+        // Sesi baru selalu mulai aktif (logout sengaja menjeda engine).
+        self.set_paused(false);
         Ok(login.user)
     }
 
@@ -1026,6 +1059,30 @@ mod tests {
             )
             .expect("apply token pertama");
         assert_eq!(service.config_snapshot().token_source, TokenSource::Keyring);
+    }
+
+    #[tokio::test]
+    async fn ganti_akun_membuang_state_lama_tapi_token_sama_menjaga() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        service
+            .state
+            .upsert_entry(&crate::state::Entry::new_file("a.txt"))
+            .expect("insert entri");
+        // Token sama persis: state dipertahankan.
+        let current = service.config_snapshot().token;
+        service
+            .apply_credentials("http://127.0.0.1:1".into(), Some(current))
+            .expect("apply token sama");
+        assert!(service.state.get_entry("a.txt").expect("get").is_some());
+        // Token berbeda (akun lain): state lama dibuang.
+        service
+            .apply_credentials(
+                "http://127.0.0.1:1".into(),
+                Some("ravaa_token-akun-lain".into()),
+            )
+            .expect("apply token lain");
+        assert!(service.state.get_entry("a.txt").expect("get").is_none());
     }
 
     #[tokio::test]

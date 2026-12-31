@@ -144,6 +144,13 @@ pub async fn login(
     Ok(user)
 }
 
+/// Keluar akun: hapus token perangkat dari keyring OS untuk server
+/// aktif dan kosongkan client di memori (engine ikut dijeda).
+#[tauri::command]
+pub fn logout(state: tauri::State<'_, Arc<SyncService>>) -> Result<(), String> {
+    state.logout().map_err(|e| e.to_string())
+}
+
 /// Sematkan folder sinkron ke sidebar file manager OS (Linux: bookmark
 /// GTK/KDE; platform lain saat ini `false` — lihat modul `bookmarks`).
 #[tauri::command]

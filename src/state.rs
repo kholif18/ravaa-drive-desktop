@@ -329,6 +329,17 @@ impl StateDb {
         Ok(())
     }
 
+    /// Kosongkan seluruh keadaan sinkron (entri + antrean + aktivitas)
+    /// dalam satu transaksi — dipakai saat akun/server berganti agar
+    /// catatan akun lama tidak ikut mendiff drive akun baru. Berkas
+    /// lokal TIDAK disentuh; siklus berikut mendamaikan dari nol
+    /// berdasar hash (isi sama = segar, beda dua sisi = konflik aman).
+    pub fn clear_sync_state(&self) -> Result<(), StateError> {
+        let conn = self.lock_conn()?;
+        conn.execute_batch("DELETE FROM entries; DELETE FROM queue; DELETE FROM activity;")?;
+        Ok(())
+    }
+
     // ── entries ───────────────────────────────────────────────────────
 
     /// Simpan/perbarui satu entri (key: `path`).

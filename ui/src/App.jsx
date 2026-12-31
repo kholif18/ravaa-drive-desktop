@@ -446,6 +446,23 @@ export default function App() {
     }
   }
 
+  async function handleLogout() {
+    setBusy("logout");
+    setNotice(null);
+    try {
+      await invoke("logout");
+      setMe(null);
+      setMeError("");
+      setStorageStats(null);
+      setNotice({ type: "ok", text: "Signed out." });
+      await loadAll();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function handlePickFolder() {
     try {
       const selected = await open({
@@ -1428,6 +1445,19 @@ export default function App() {
             <section className={glassPanel}>
               <h2 className="font-semibold">Sign in to server</h2>
               <div className="mt-3 space-y-3">
+                {me && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 truncate text-sm">{me.email}</span>
+                    <button
+                      type="button"
+                      className={`${btnGlass} shrink-0`}
+                      onClick={handleLogout}
+                      disabled={!!busy}
+                    >
+                      {busy === "logout" ? "Signing out…" : "Sign out"}
+                    </button>
+                  </div>
+                )}
                 <div>
                   <label className={labelCls} htmlFor="loginEmail">
                     Email
