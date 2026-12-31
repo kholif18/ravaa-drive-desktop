@@ -78,6 +78,47 @@ fn map_client_error(err: ClientError, server_url: &str) -> ServiceError {
     }
 }
 
+/// Terjemahkan detail aktivitas lama (tersimpan di DB sebelum string
+/// tampil berbahasa Inggris) saat dibaca untuk UI — baris DB lama
+/// tidak ditulis ulang, hanya tampilannya yang dialihkan. Cocokkan
+/// awalan template lama + segmen nama salinan `(versi …)`/`(konflik …)`.
+fn translate_legacy_activity(detail: &str) -> String {
+    const PREFIXES: &[(&str, &str)] = &[
+        ("unduh salinan versi ke ", "download version copy to "),
+        ("unduh folder shared ke ", "download shared folder to "),
+        ("unduh shared ke ", "download shared copy to "),
+        ("buat folder di server", "create folder on server"),
+        ("buat folder lokal", "create local folder"),
+        ("upload (timpa server)", "upload (overwrite server)"),
+        ("upload baru", "new upload"),
+        ("simpan salinan konflik", "save conflict copy"),
+        ("tandai konflik", "mark conflict"),
+        ("resolusi: simpan keduanya", "resolve: keep both"),
+        ("resolusi: pakai lokal", "resolve: use local"),
+        ("resolusi: pakai server", "resolve: use server"),
+        ("hapus lokal", "delete local"),
+        ("trash di server", "trash on server"),
+        ("rename lokal (dari server)", "rename local (from server)"),
+        ("pindah di server", "move on server"),
+        ("segarkan state (sama)", "refresh state (unchanged)"),
+        ("buang dari state", "drop from state"),
+    ];
+    let mut out = detail.to_string();
+    for (old, new) in PREFIXES {
+        if let Some(rest) = out.strip_prefix(old) {
+            out = format!("{new}{rest}");
+            break;
+        }
+    }
+    out = out
+        .replace("(versi ", "(version ")
+        .replace("(konflik ", "(conflict ");
+    if let Some(pos) = out.rfind(" berkas)") {
+        out.replace_range(pos..pos + " berkas)".len(), " files)");
+    }
+    out
+}
+
 /// Pilihan resolusi konflik manual (Milestone 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -420,7 +461,14 @@ impl SyncService {
             .state
             .get_meta("last_sync_at")?
             .and_then(|s| s.trim().parse::<i64>().ok());
-        let recent_activity = db.list_activity(20)?;
+        let recent_activity = db
+            .list_activity(20)?
+            .into_iter()
+            .map(|mut record| {
+                record.detail = translate_legacy_activity(&record.detail);
+                record
+            })
+            .collect::<Vec<_>>();
         let files = entries
             .iter()
             .filter(|e| e.kind == EntryKind::File)
@@ -1083,6 +1131,30 @@ mod tests {
             )
             .expect("apply token lain");
         assert!(service.state.get_entry("a.txt").expect("get").is_none());
+    }
+
+    #[test]
+    fn aktivitas_lama_diterjemahkan_saat_dibaca() {
+        // Baris DB lama (sebelum string UI Inggris) dialihkan tampilannya.
+        assert_eq!(
+            translate_legacy_activity(
+                "unduh salinan versi ke Folder Dari Windows/Test (versi 2026-12-31 07-54).txt"
+            ),
+            "download version copy to Folder Dari Windows/Test (version 2026-12-31 07-54).txt"
+        );
+        assert_eq!(
+            translate_legacy_activity("upload baru               a.txt"),
+            "new upload               a.txt"
+        );
+        assert_eq!(
+            translate_legacy_activity("unduh folder shared ke Tim (3 berkas)"),
+            "download shared folder to Tim (3 files)"
+        );
+        // Baris baru (sudah Inggris) tidak berubah.
+        assert_eq!(
+            translate_legacy_activity("download                  a.txt"),
+            "download                  a.txt"
+        );
     }
 
     #[tokio::test]
