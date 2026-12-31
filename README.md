@@ -122,7 +122,7 @@ CLI yang sama memakai engine yang sama dengan aplikasi:
 
 ## Status
 
-Versi saat ini `v0.1.6` untuk Windows dan Linux. Rincian tahapan ada di
+Versi saat ini `v0.1.7` untuk Windows dan Linux. Rincian tahapan ada di
 [`ROADMAP.md`](ROADMAP.md) dan spesifikasi desain di
 [`docs/DESKTOP-MVP.md`](docs/DESKTOP-MVP.md).
 
