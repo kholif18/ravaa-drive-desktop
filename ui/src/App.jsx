@@ -216,6 +216,14 @@ export default function App() {
   const [pendingUpdateVersion, setPendingUpdateVersion] = useState("");
   const [updateProgress, setUpdateProgress] = useState(null);
   const pendingUpdateRef = useRef(null);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    try {
+      const saved = parseInt(localStorage.getItem("ravaa-sidebar-width") || "", 10);
+      return Number.isFinite(saved) ? Math.min(320, Math.max(160, saved)) : 208;
+    } catch {
+      return 208;
+    }
+  });
   const [selectiveText, setSelectiveText] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -270,6 +278,14 @@ export default function App() {
       // penyimpanan lokal tidak tersedia — tema tetap jalan sesi ini
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("ravaa-sidebar-width", String(sidebarWidth));
+    } catch {
+      // penyimpanan lokal tidak tersedia — lebar tetap jalan sesi ini
+    }
+  }, [sidebarWidth]);
 
   useEffect(() => {
     getVersion()
@@ -658,6 +674,28 @@ export default function App() {
     }
   }
 
+  // Seret pegangan di tepi kanan sidebar untuk mengubah lebarnya
+  // (160–320px). Klik dua kali pada pegangan mengembalikan default.
+  function handleSidebarResizeStart(e) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    const onMove = (ev) => {
+      const next = Math.min(320, Math.max(160, startWidth + (ev.clientX - startX)));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
   async function handleOpenFolder() {
     try {
       await invoke("open_sync_root");
@@ -683,7 +721,10 @@ export default function App() {
   return (
     <div className="flex h-screen overflow-hidden">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
-      <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-4 glass-strong border-r p-4">
+      <aside
+        style={{ width: sidebarWidth }}
+        className="sticky top-0 flex h-screen shrink-0 flex-col gap-4 glass-strong border-r p-4"
+      >
         <div className="flex items-center gap-3">
           <img
             src={logoUrl}
@@ -755,6 +796,19 @@ export default function App() {
           </div>
         </div>
       </aside>
+
+      {/* Pegangan resize sidebar: seret untuk mengubah lebar, klik dua kali untuk reset */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Ubah lebar sidebar"
+        title="Seret untuk mengubah lebar sidebar (klik dua kali untuk default)"
+        onMouseDown={handleSidebarResizeStart}
+        onDoubleClick={() => setSidebarWidth(208)}
+        className="group relative z-10 w-1.5 shrink-0 cursor-col-resize"
+      >
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/10 transition group-hover:bg-sky-400/60" />
+      </div>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
       <div className="flex min-h-0 flex-1 flex-col min-w-0">
