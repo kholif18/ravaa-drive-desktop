@@ -104,6 +104,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(service)
+        // Tutup jendela hanya menyembunyikannya ke tray — aplikasi tetap
+        // hidup di latar (sync dari menu tray tetap bisa). Keluar
+        // sungguhan lewat menu tray "Keluar" (app.exit melewati handler ini).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_status,
             get_selective_roots,
@@ -123,18 +132,50 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
+            let show_item = MenuItem::with_id(
+                app,
+                "show_window",
+                "Tampilkan Ravaa Drive",
+                true,
+                None::<&str>,
+            )?;
             let sync_item = MenuItem::with_id(app, "sync_now", "Sync now", true, None::<&str>)?;
             let pause_item =
                 MenuItem::with_id(app, "toggle_pause", "Jeda sinkronisasi", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&sync_item, &pause_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &sync_item, &pause_item, &quit_item])?;
 
             let pause_for_event = pause_item.clone();
             let handle_for_tray = handle.clone();
             let mut tray_builder = TrayIconBuilder::with_id("main")
                 .menu(&menu)
                 .tooltip("Ravaa Drive Desktop")
+                // Klik kiri ikon tray: toggle tampil/sembunyi jendela utama.
+                .on_tray_icon_event(|tray, event| {
+                    if let tauri::tray::TrayIconEvent::Click {
+                        button: tauri::tray::MouseButton::Left,
+                        button_state: tauri::tray::MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let handle = tray.app_handle();
+                        if let Some(window) = handle.get_webview_window("main") {
+                            if window.is_visible().unwrap_or(false) {
+                                let _ = window.hide();
+                            } else {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    }
+                })
                 .on_menu_event(move |_app, event| match event.id().as_ref() {
+                    "show_window" => {
+                        if let Some(window) = handle_for_tray.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
                     "sync_now" => {
                         let service = handle_for_tray.state::<Arc<SyncService>>().inner().clone();
                         set_tray_tooltip(&handle_for_tray, "Ravaa Drive Desktop — menyinkronkan…");
