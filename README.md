@@ -98,13 +98,14 @@ dan menjalankan GUI-nya butuh bind-mount helper WebKit via namespace
 (`unshare -rm`) karena helper dicari di `/usr/lib/...`. Di mesin normal
 dengan paket sistem terpasang, semua itu tidak perlu.
 
-Paket installer semua OS dibangun CI (`.github/workflows/build.yml`):
+Paket installer dibangun CI (`.github/workflows/build.yml`) untuk
+**Linux dan Windows dulu** (macOS di-skip untuk sekarang, menyusul):
 push tag `v*` membuat GitHub Release berisi bundle Windows
-(`windows-latest`), Linux (deb/rpm/AppImage), dan macOS; jalan manual
-dari tab Actions hanya menghasilkan artefak. Lokal: `tauri build`
+(`windows-latest`) dan Linux (deb/rpm/AppImage); jalan manual dari
+tab Actions hanya menghasilkan artefak. Lokal: `tauri build`
 (dari `src-tauri/`) menghasilkan bundle sesuai OS mesin ini. Belum ada
-code signing — Windows SmartScreen dan macOS Gatekeeper akan
-memperingatkan publisher tak dikenal sampai signing menyusul.
+code signing — Windows SmartScreen akan memperingatkan publisher tak
+dikenal sampai signing menyusul.
 
 ## Bukan ini
 

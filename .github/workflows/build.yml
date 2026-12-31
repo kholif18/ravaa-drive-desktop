@@ -2,14 +2,17 @@
 #
 # Tauri bundle untuk Windows tidak bisa dibuat dari Linux dev
 # (butuh toolchain MSVC + WebView2 + WiX/NSIS), jadi paket Windows
-# dan macOS dibangun di runner masing-masing sesuai ROADMAP:
+# dibangun di runner windows-latest sesuai ROADMAP:
 # "Paket Windows di mesin Windows/CI windows-latest".
+#
+# Fokus saat ini: Linux + Windows dulu. macOS di-skip untuk sekarang
+# (menyusul; engine yang sama, hanya lapisan autostart/keyring beda).
 #
 # Jalan pada: push tag v* (sekaligus membuat GitHub Release), atau
 # manual lewat tab Actions → Run workflow (artefak saja).
-# Code signing Windows/macOS belum wajib (ROADMAP M5) — SmartScreen /
-# Gatekeeper akan memperingatkan publisher tak dikenal sampai signing
-# menyusul sebelum distribusi publik.
+# Code signing Windows belum wajib (ROADMAP M5) — SmartScreen akan
+# memperingatkan publisher tak dikenal sampai signing menyusul
+# sebelum distribusi publik.
 
 name: build
 
@@ -34,8 +37,8 @@ jobs:
             label: Windows
           - os: ubuntu-24.04
             label: Linux
-          - os: macos-latest
-            label: macOS
+          # macOS: sengaja di-skip untuk sekarang (fokus Linux+Windows,
+          # menyusul — lihat komentar di kepala berkas ini).
 
     steps:
       - name: Checkout
