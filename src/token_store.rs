@@ -32,6 +32,23 @@ fn account_for(server_url: &str) -> String {
     server_url.trim().trim_end_matches('/').to_string()
 }
 
+/// Pesan Bahasa Indonesia untuk kegagalan keyring saat tampil di UI.
+/// Kegagalan platform (Secret Service mati/terkunci, D-Bus menolak)
+/// diterjemahkan menjadi petunjuk perbaikan, bukan teks mentah D-Bus.
+pub fn friendly_message(err: &TokenStoreError) -> String {
+    match err {
+        TokenStoreError::Keyring(keyring::Error::PlatformFailure(_))
+        | TokenStoreError::Keyring(keyring::Error::NoStorageAccess(_)) => {
+            "Keyring OS tidak bisa diakses — pastikan Secret Service \
+             (gnome-keyring/KWallet) sedang berjalan dan sesi desktop aktif, \
+             lalu coba lagi"
+                .to_string()
+        }
+        TokenStoreError::Keyring(other) => format!("keyring OS: {other}"),
+        TokenStoreError::EmptyToken => "token kosong tidak disimpan ke keyring".to_string(),
+    }
+}
+
 fn entry_for(server_url: &str) -> Result<keyring::Entry, TokenStoreError> {
     Ok(keyring::Entry::new(
         KEYRING_SERVICE,
@@ -80,6 +97,23 @@ mod tests {
         assert_eq!(
             account_for("http://127.0.0.1:2713"),
             "http://127.0.0.1:2713"
+        );
+    }
+
+    #[test]
+    fn pesan_keyring_ramah_pengguna() {
+        let platform = TokenStoreError::Keyring(keyring::Error::PlatformFailure(Box::new(
+            std::io::Error::new(std::io::ErrorKind::Other, "dbus mati"),
+        )));
+        let msg = friendly_message(&platform);
+        assert!(msg.contains("Keyring OS tidak bisa diakses"), "{msg}");
+        assert!(msg.contains("Secret Service"), "{msg}");
+
+        let no_entry = TokenStoreError::Keyring(keyring::Error::NoEntry);
+        assert!(friendly_message(&no_entry).contains("keyring OS:"));
+        assert_eq!(
+            friendly_message(&TokenStoreError::EmptyToken),
+            "token kosong tidak disimpan ke keyring"
         );
     }
 

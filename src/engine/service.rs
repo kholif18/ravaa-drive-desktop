@@ -243,7 +243,22 @@ impl SyncService {
             }
         }
         let mut config = self.config.write().expect("config lock beracun");
-        let new_token = token.unwrap_or_else(|| config.token.clone());
+        // Token tak dikirim pemanggil: pertahankan token berjalan, atau
+        // bila belum punya, ambil dari keyring untuk URL ini (mis.
+        // token diset lewat CLI/sesi sebelumnya untuk server yang sama).
+        let new_token = match token {
+            Some(t) => t,
+            None => {
+                if config.token.trim().is_empty() {
+                    crate::token_store::get_token(&server_url)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default()
+                } else {
+                    config.token.clone()
+                }
+            }
+        };
         // Token tetap kosong hanya sah saat memang belum diatur sama
         // sekali (UI baru menyimpan URL/folder); selain itu client wajib
         // terbangun sebelum config apa pun diubah.
@@ -377,7 +392,7 @@ impl SyncService {
                 other => ServiceError::Sync(SyncError::Client(other)),
             })?;
         crate::token_store::set_token(server_url, &login.token)
-            .map_err(|e| ServiceError::Message(e.to_string()))?;
+            .map_err(|e| ServiceError::Message(crate::token_store::friendly_message(&e)))?;
         self.apply_credentials(server_url.to_string(), Some(login.token))?;
         Ok(login.user)
     }

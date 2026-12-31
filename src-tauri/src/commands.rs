@@ -159,7 +159,8 @@ pub fn save_settings(
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
     if let Some(token) = &token_input {
-        token_store::set_token(&server_url, token).map_err(|e| e.to_string())?;
+        token_store::set_token(&server_url, token)
+            .map_err(|e| token_store::friendly_message(&e))?;
     }
     state
         .apply_credentials(server_url, token_input)
