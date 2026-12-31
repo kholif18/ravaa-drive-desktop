@@ -10,7 +10,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // mengembalikan token ke frontend.
 
 const glassPanel =
-  "rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl";
+  "rounded-3xl border border-white/25 bg-white/[0.13] p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl";
 const btnPrimary =
   "rounded-2xl bg-gradient-to-r from-sky-400 to-violet-500 px-4 py-2 font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
 const btnGlass =
@@ -315,7 +315,7 @@ export default function App() {
   return (
     <div className="flex min-h-screen text-slate-100">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
-      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/10 bg-white/[0.06] p-5 backdrop-blur-2xl">
+      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/15 bg-slate-950/80 p-5 backdrop-blur-2xl">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-400 to-violet-500 text-xl font-black text-white shadow-lg shadow-sky-950/50">
             R
@@ -366,7 +366,8 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ── Konten utama ─────────────────────────────────────────── */}
+      {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
+      <div className="flex-1 bg-slate-950/90 shadow-[inset_1px_0_0_rgba(255,255,255,0.08)]">
       <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-8">
         {notice && (
           <div
@@ -774,6 +775,7 @@ export default function App() {
           </>
         )}
       </main>
+      </div>
     </div>
   );
 }

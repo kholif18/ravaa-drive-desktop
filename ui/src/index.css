@@ -1,19 +1,22 @@
 @import "tailwindcss";
 
-/* Latar mesh-gradien gelap di belakang panel kaca (glassmorphism).
-   Panelnya sendiri memakai bg-white/10 + backdrop-blur dari Tailwind. */
-body {
+/* Kaca sungguhan: background halaman TRANSPARAN — yang terlihat di
+   belakang panel adalah desktop di belakang jendela aplikasi
+   (vibrancy macOS / acrylic Windows via windowEffects Tauri; di Linux
+   transparansi window menampilkan wallpaper apa adanya).
+   Panel memakai bg-white/10-15 + backdrop-blur dari Tailwind. */
+html,
+body,
+#root {
   margin: 0;
   min-height: 100vh;
+  background: transparent;
+}
+
+body {
   color-scheme: dark;
   font-family:
     system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  background:
-    radial-gradient(1100px 700px at 12% -10%, rgba(45, 212, 191, 0.28), transparent 60%),
-    radial-gradient(1000px 700px at 108% 8%, rgba(99, 102, 241, 0.32), transparent 55%),
-    radial-gradient(900px 900px at 50% 118%, rgba(14, 165, 233, 0.22), transparent 60%),
-    linear-gradient(160deg, #0b1220 0%, #131c33 55%, #0b1220 100%);
-  background-attachment: fixed;
 }
 
 ::-webkit-scrollbar {
