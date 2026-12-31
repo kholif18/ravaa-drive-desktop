@@ -1355,6 +1355,59 @@ mod tests {
     }
 
     #[test]
+    fn serialisasi_ke_ui_memakai_camelcase_server() {
+        // Kontrak UI (App.jsx): struct cermin-server ini diserialisasi
+        // dengan nama camelCase server (`fileSize`, `updatedAt`, …),
+        // BUKAN snake_case Rust. Aman dari regresi "Saat ini: —" di
+        // tab Riwayat/Dibagikan yang dulu membaca `file_size`.
+        let file = RemoteFile {
+            id: "f1".into(),
+            name: "laporan.txt".into(),
+            folder_id: None,
+            owner_id: Some("u1".into()),
+            mime_type: Some("text/plain".into()),
+            file_size: 42,
+            content_hash: Some("abc".into()),
+            created_at: Some("2026-12-30T09:00:00.000Z".into()),
+            updated_at: Some("2026-12-30T10:00:00.000Z".into()),
+            is_trashed: false,
+        };
+        let v = serde_json::to_value(&file).expect("serialisasi RemoteFile");
+        assert_eq!(v["fileSize"], 42);
+        assert_eq!(v["updatedAt"], "2026-12-30T10:00:00.000Z");
+        assert_eq!(v["mimeType"], "text/plain");
+        assert!(
+            v.get("file_size").is_none(),
+            "kunci UI harus camelCase: {v}"
+        );
+
+        let versi = FileVersion {
+            id: "v1".into(),
+            file_id: Some("f1".into()),
+            file_path: None,
+            storage_location: None,
+            file_size: 7,
+            mime_type: Some("text/plain".into()),
+            created_at: Some("2026-12-29T09:00:00.000Z".into()),
+        };
+        let v = serde_json::to_value(&versi).expect("serialisasi FileVersion");
+        assert_eq!(v["fileSize"], 7);
+        assert_eq!(v["createdAt"], "2026-12-29T09:00:00.000Z");
+        assert_eq!(v["mimeType"], "text/plain");
+
+        let folder = SharedFolder {
+            id: "d1".into(),
+            name: "Tim".into(),
+            created_at: Some("2026-12-29T09:00:00.000Z".into()),
+            count: Some(SharedFolderCount { files: 3 }),
+            share: None,
+        };
+        let v = serde_json::to_value(&folder).expect("serialisasi SharedFolder");
+        assert_eq!(v["_count"]["files"], 3);
+        assert!(v.get("count").is_none(), "hitung folder harus _count: {v}");
+    }
+
+    #[test]
     fn tebak_mime_umum() {
         assert_eq!(guess_mime(Path::new("a.TXT")), "text/plain");
         assert_eq!(guess_mime(Path::new("a.md")), "text/markdown");

@@ -184,7 +184,7 @@ function PasswordInput({
         onClick={onToggle}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         title={visible ? "Sembunyikan password" : "Tampilkan password"}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:bg-white/10 hover:text-white"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:scale-110 hover:bg-white/10 hover:text-[var(--fg)] active:scale-90"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
       </button>
@@ -818,6 +818,7 @@ export default function App() {
             return (
               <button
                 key={item.id}
+                aria-current={active ? "page" : undefined}
                 onClick={() => {
                   setView(item.id);
                   if (item.id === "dibagikan" && !sharedData) {
@@ -907,9 +908,9 @@ export default function App() {
         title="Seret untuk mengubah lebar sidebar (klik dua kali untuk default)"
         onMouseDown={handleSidebarResizeStart}
         onDoubleClick={() => setSidebarWidth(208)}
-        className="group relative z-10 w-1.5 shrink-0 cursor-col-resize"
+        className="group relative z-10 w-1.5 shrink-0 cursor-col-resize active:cursor-grabbing"
       >
-        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/10 transition group-hover:bg-sky-400/60" />
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/10 transition group-hover:bg-sky-400/60 group-active:bg-sky-400" />
       </div>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
@@ -927,7 +928,7 @@ export default function App() {
             <button
               type="button"
               aria-label="Tutup notifikasi"
-              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:opacity-100"
+              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:scale-110 hover:bg-white/10 hover:opacity-100 active:scale-90"
               onClick={() => setNotice(null)}
             >
               ×
@@ -1239,9 +1240,9 @@ export default function App() {
               <section className={glassPanel}>
                 <h2 className="font-semibold break-all">Riwayat — {versionsTarget}</h2>
                 <p className={`mt-1 ${subText}`}>
-                  Saat ini: {formatBytes(versionsData.current.file_size)}
-                  {versionsData.current.updated_at
-                    ? ` · diubah ${formatDateTime(versionsData.current.updated_at)}`
+                  Saat ini: {formatBytes(versionsData.current.fileSize)}
+                  {versionsData.current.updatedAt
+                    ? ` · diubah ${formatDateTime(versionsData.current.updatedAt)}`
                     : ""}
                 </p>
                 {versionsData.versions.length === 0 ? (
@@ -1258,11 +1259,11 @@ export default function App() {
                       >
                         <span>
                           <span className="block text-sm font-medium">
-                            {formatDateTime(v.created_at)}
+                            {formatDateTime(v.createdAt)}
                           </span>
                           <span className={`block ${subText}`}>
-                            {formatBytes(v.file_size)}
-                            {v.mime_type ? ` · ${v.mime_type}` : ""}
+                            {formatBytes(v.fileSize)}
+                            {v.mimeType ? ` · ${v.mimeType}` : ""}
                           </span>
                         </span>
                         <span className="flex shrink-0 gap-2">
@@ -1342,7 +1343,7 @@ export default function App() {
                                 {folder.name}
                               </span>
                               <span className={`block ${subText}`}>
-                                {folder.count?.files ?? 0} berkas · dari{" "}
+                                {folder._count?.files ?? 0} berkas · dari{" "}
                                 {sharedByLabel(folder.share)} ·{" "}
                                 {permLabel(folder.share?.permission)}
                               </span>
@@ -1376,7 +1377,7 @@ export default function App() {
                                 {file.name}
                               </span>
                               <span className={`block ${subText}`}>
-                                {formatBytes(file.file_size)} · dari{" "}
+                                {formatBytes(file.fileSize)} · dari{" "}
                                 {sharedByLabel(file.share)} ·{" "}
                                 {permLabel(file.share?.permission)}
                               </span>
