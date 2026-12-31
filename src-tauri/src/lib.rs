@@ -259,11 +259,40 @@ pub fn run() {
             // sebagai jalan pintas manual di atasnya.
             let watch_service = app.state::<Arc<SyncService>>().inner().clone();
             let watch_shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            // Tooltip tray mengikuti status backend sesudah tiap siklus
+            // watcher (idle / antrean tertunda / konflik / dijeda).
+            let tooltip_service = watch_service.clone();
+            let tooltip_handle = handle.clone();
+            let on_cycle: ravaa_drive_desktop::engine::watch::CycleCallback = Arc::new(move || {
+                let svc = tooltip_service.clone();
+                let h = tooltip_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let text = match svc.status().await {
+                        Ok(st) => {
+                            if !st.conflicts.is_empty() {
+                                format!(
+                                    "Ravaa Drive Desktop — {} konflik menunggu",
+                                    st.conflicts.len()
+                                )
+                            } else if st.paused {
+                                "Ravaa Drive Desktop — dijeda".to_string()
+                            } else if st.queue.is_empty() {
+                                "Ravaa Drive Desktop — idle".to_string()
+                            } else {
+                                format!("Ravaa Drive Desktop — {} antrean tertunda", st.queue.len())
+                            }
+                        }
+                        Err(_) => "Ravaa Drive Desktop".to_string(),
+                    };
+                    set_tray_tooltip(&h, &text);
+                });
+            });
             tauri::async_runtime::spawn(async move {
                 let _ = ravaa_drive_desktop::engine::watch::run_watch_loop(
                     watch_service,
                     ravaa_drive_desktop::engine::watch::WatchConfig::default(),
                     watch_shutdown,
+                    Some(on_cycle),
                 )
                 .await;
             });

@@ -811,32 +811,39 @@ pub async fn execute_due_queue(
         if !op.is_queueable() {
             state.complete_op(record.id, None)?;
             report.completed += 1;
+            let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             continue;
         }
         match dispatch(client, state, root, &op).await {
             Ok(Completion::Upsert(entry)) => {
                 state.complete_op(record.id, Some(&entry))?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Ok(Completion::UpsertTwo(first, second)) => {
                 state.complete_op_upsert_two(record.id, &first, &second)?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Ok(Completion::UpsertAndDelete { entry, delete_path }) => {
                 state.complete_op_upsert_and_delete(record.id, &entry, delete_path.as_deref())?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Ok(Completion::DeleteEntry(path)) => {
                 state.complete_op_and_delete_entry(record.id, &path)?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Ok(Completion::MoveEntry { from, entry }) => {
                 state.complete_op_move_entry(record.id, &from, &entry)?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Ok(Completion::None) => {
                 state.complete_op(record.id, None)?;
                 report.completed += 1;
+                let _ = state.log_activity(&record.op, op.primary_path(), &op.describe(), now);
             }
             Err(DispatchError::Client(ClientError::Unauthorized(message))) => {
                 let text = format!("401: {message}");

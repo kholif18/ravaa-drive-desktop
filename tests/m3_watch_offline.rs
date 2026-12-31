@@ -117,6 +117,7 @@ async fn m3_watcher_offline_dan_scan_berkala() {
             periodic_interval: Duration::from_secs(1),
         },
         shutdown.clone(),
+        None,
     ));
 
     wait_until(

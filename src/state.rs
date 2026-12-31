@@ -174,6 +174,24 @@ pub struct QueueRecord {
     pub created_at: i64,
 }
 
+/// Satu catatan aktivitas sync selesai (untuk panel Aktivitas UI).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ActivityRecord {
+    /// ID baris (menentukan urutan terbaru).
+    pub id: i64,
+    /// Epoch detik kejadian.
+    pub ts: i64,
+    /// Nama operasi (`queue.op`).
+    pub op: String,
+    /// Path utama operasi.
+    pub path: String,
+    /// Baris laporan operasi (hasil `describe`).
+    pub detail: String,
+}
+
+/// Batas catatan aktivitas yang disimpan (terbaru dipertahankan).
+pub const ACTIVITY_KEEP_LIMIT: i64 = 200;
+
 /// Detik epoch sekarang (untuk `next_retry_at`/atribusi antrean).
 pub fn epoch_now_secs() -> i64 {
     SystemTime::now()
@@ -252,7 +270,14 @@ impl StateDb {
                  created_at    INTEGER NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_queue_due
-                 ON queue (next_retry_at, id);",
+                 ON queue (next_retry_at, id);
+             CREATE TABLE IF NOT EXISTS activity (
+                 id     INTEGER PRIMARY KEY AUTOINCREMENT,
+                 ts     INTEGER NOT NULL,
+                 op     TEXT NOT NULL,
+                 path   TEXT NOT NULL,
+                 detail TEXT NOT NULL
+             );",
         )?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         conn.execute(
@@ -468,6 +493,47 @@ impl StateDb {
             row_to_queue,
         )?;
         Ok(record)
+    }
+
+    /// Catat satu aktivitas sync yang selesai (panel Aktivitas UI).
+    /// Hanya yang terbaru yang dipertahankan ([`ACTIVITY_KEEP_LIMIT`]).
+    pub fn log_activity(
+        &self,
+        op: &str,
+        path: &str,
+        detail: &str,
+        ts: i64,
+    ) -> Result<(), StateError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO activity (ts, op, path, detail) VALUES (?1, ?2, ?3, ?4)",
+            params![ts, op, path, detail],
+        )?;
+        conn.execute(
+            "DELETE FROM activity WHERE id NOT IN \
+             (SELECT id FROM activity ORDER BY id DESC LIMIT ?1)",
+            params![ACTIVITY_KEEP_LIMIT],
+        )?;
+        Ok(())
+    }
+
+    /// Catatan aktivitas terbaru dulu (sesuai urutan kejadian terbalik).
+    pub fn list_activity(&self, limit: i64) -> Result<Vec<ActivityRecord>, StateError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare("SELECT id, ts, op, path, detail FROM activity ORDER BY id DESC LIMIT ?1")?;
+        let mut rows = stmt.query(params![limit])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(ActivityRecord {
+                id: row.get(0)?,
+                ts: row.get(1)?,
+                op: row.get(2)?,
+                path: row.get(3)?,
+                detail: row.get(4)?,
+            });
+        }
+        Ok(out)
     }
 
     /// Selesaikan satu operasi **setelah server mengonfirmasi**, dalam satu
@@ -826,6 +892,28 @@ mod tests {
         );
         assert!(db.get_entry(&copy.path).expect("get copy").is_none());
         assert!(db.list_queue().expect("queue").is_empty());
+    }
+
+    #[test]
+    fn aktivitas_tercatat_urut_dan_terbatas() {
+        let db = StateDb::open_in_memory().expect("db memory");
+        db.log_activity("upload", "a.txt", "upload baru a.txt", 100)
+            .expect("log a");
+        db.log_activity("download", "b.txt", "download b.txt", 200)
+            .expect("log b");
+        let list = db.list_activity(10).expect("list");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].path, "b.txt", "terbaru dulu");
+        assert_eq!(list[0].ts, 200);
+        assert_eq!(list[1].detail, "upload baru a.txt");
+
+        for i in 0..205_i64 {
+            db.log_activity("upload", &format!("p{i}.txt"), "detail", 300 + i)
+                .expect("log massal");
+        }
+        let trimmed = db.list_activity(500).expect("list trimmed");
+        assert_eq!(trimmed.len() as i64, ACTIVITY_KEEP_LIMIT);
+        assert_eq!(trimmed[0].path, "p204.txt");
     }
 
     #[test]

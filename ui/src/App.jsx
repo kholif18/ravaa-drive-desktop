@@ -824,6 +824,29 @@ export default function App() {
               )}
             </section>
 
+            <section className={glassPanel}>
+              <h2 className="font-semibold">Aktivitas terakhir</h2>
+              {(status?.recent_activity ?? []).length === 0 ? (
+                <p className={`mt-2 text-sm ${subText}`}>
+                  Belum ada aktivitas sync yang tercatat.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-sm">
+                  {(status?.recent_activity ?? []).map((item) => (
+                    <li
+                      key={item.id}
+                      className="border-b border-white/[0.06] pb-2 last:border-0"
+                    >
+                      {item.detail}
+                      <span className={`block ${subText}`}>
+                        {formatSyncTime(item.ts)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
             <footer className="text-xs muted-text">
               Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
               pengendali — engine sync yang sama dengan CLI{" "}

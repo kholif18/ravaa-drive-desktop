@@ -122,10 +122,26 @@ async fn wait_for_quiet(rx: &mut mpsc::UnboundedReceiver<()>, debounce: Duration
     while let Ok(Some(())) = tokio::time::timeout(debounce, rx.recv()).await {}
 }
 
+/// Panggilan balik opsional sesudah tiap siklus (mis. memperbarui
+/// tooltip tray dari status backend terbaru).
+pub type CycleCallback = Arc<dyn Fn() + Send + Sync>;
+
+fn notify_cycle(on_cycle: &Option<CycleCallback>) {
+    if let Some(callback) = on_cycle {
+        callback();
+    }
+}
+
 /// Satu siklus sync lewat service; kegagalan dicatat, tidak mematikan loop.
-async fn run_cycle(service: &SyncService, summary: &mut WatchSummary, reason: &str) {
+async fn run_cycle(
+    service: &SyncService,
+    summary: &mut WatchSummary,
+    reason: &str,
+    on_cycle: &Option<CycleCallback>,
+) {
     if service.is_paused() {
         eprintln!("[watch] {reason}: dijeda — siklus dilewati");
+        notify_cycle(on_cycle);
         return;
     }
     summary.cycles += 1;
@@ -148,6 +164,7 @@ async fn run_cycle(service: &SyncService, summary: &mut WatchSummary, reason: &s
             );
         }
     }
+    notify_cycle(on_cycle);
 }
 
 /// Jalankan daemon watcher sampai `shutdown` terpasang.
@@ -161,6 +178,7 @@ pub async fn run_watch_loop(
     service: Arc<SyncService>,
     config: WatchConfig,
     shutdown: Arc<AtomicBool>,
+    on_cycle: Option<CycleCallback>,
 ) -> Result<WatchSummary, WatchError> {
     let initial_root = service.config_snapshot().sync_root;
     let mut watched = start_watcher(&initial_root)?;
@@ -178,13 +196,13 @@ pub async fn run_watch_loop(
     while !shutdown.load(Ordering::SeqCst) {
         tokio::select! {
             _ = tick.tick() => {
-                run_cycle(&service, &mut summary, "scan berkala").await;
+                run_cycle(&service, &mut summary, "scan berkala", &on_cycle).await;
             }
             event = watched.rx.recv() => {
                 match event {
                     Some(()) => {
                         wait_for_quiet(&mut watched.rx, config.debounce).await;
-                        run_cycle(&service, &mut summary, "perubahan file").await;
+                        run_cycle(&service, &mut summary, "perubahan file", &on_cycle).await;
                     }
                     None => {
                         // Kanal forwarding mati (watcher berhenti):

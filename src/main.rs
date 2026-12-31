@@ -277,7 +277,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                 }
             });
             println!("watcher aktif pada {root_display} — berhenti dengan Ctrl-C");
-            let summary = run_watch_loop(service, WatchConfig::default(), shutdown).await?;
+            let summary = run_watch_loop(service, WatchConfig::default(), shutdown, None).await?;
             println!(
                 "watcher berhenti ({} siklus, {} sukses, {} gagal)",
                 summary.cycles, summary.succeeded, summary.failed

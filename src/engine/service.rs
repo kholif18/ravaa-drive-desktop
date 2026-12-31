@@ -168,6 +168,8 @@ pub struct ServiceStatus {
     pub selective_roots: Option<Vec<String>>,
     /// Operasi antrean yang belum selesai.
     pub queue: Vec<QueueStatusItem>,
+    /// Aktivitas sync terakhir selesai (terbaru dulu) untuk panel UI.
+    pub recent_activity: Vec<crate::state::ActivityRecord>,
 }
 
 /// Service engine yang dipegang UI/Tauri sebagai managed state.
@@ -348,6 +350,7 @@ impl SyncService {
             .state
             .get_meta("last_sync_at")?
             .and_then(|s| s.trim().parse::<i64>().ok());
+        let recent_activity = db.list_activity(20)?;
         let queue = db
             .list_queue()?
             .into_iter()
@@ -378,6 +381,7 @@ impl SyncService {
             paused_prefixes,
             selective_roots: selective,
             queue,
+            recent_activity,
         })
     }
 
