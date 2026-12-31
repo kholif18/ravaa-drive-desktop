@@ -33,18 +33,20 @@ pub enum StateError {
     #[error("state db io: {0}")]
     Io(#[from] std::io::Error),
     /// Versi skema di file lebih baru daripada yang dikenal kode ini.
-    #[error("versi skema state db di file adalah {found}, kode ini hanya mengenal sampai {SCHEMA_VERSION}")]
+    #[error(
+        "state db schema version in file is {found}, this code only knows up to {SCHEMA_VERSION}"
+    )]
     SchemaTooNew {
         /// Versi yang ditemukan di file.
         found: i64,
     },
     /// Payload antrean bukan JSON object — ditolak saat enqueue agar
     /// operasi rusak tidak pernah masuk antrean persisten.
-    #[error("payload queue harus JSON object: {0}")]
+    #[error("queue payload must be a JSON object: {0}")]
     InvalidPayload(String),
     /// Mutex koneksi beracun (thread panik saat memegang lock). DB harus
     /// dianggap tidak konsisten oleh pemanggil; UI harus restart.
-    #[error("state db terkunci oleh thread yang panik — restart aplikasi")]
+    #[error("state db is locked by a panicked thread — restart the app")]
     Poisoned,
 }
 
@@ -405,11 +407,11 @@ impl StateDb {
             .map_err(|e| StateError::InvalidPayload(e.to_string()))?;
         if !parsed.is_object() {
             return Err(StateError::InvalidPayload(
-                "payload bukan JSON object".to_string(),
+                "queue payload is not a JSON object".to_string(),
             ));
         }
         if op.trim().is_empty() {
-            return Err(StateError::InvalidPayload("nama op kosong".to_string()));
+            return Err(StateError::InvalidPayload("empty op name".to_string()));
         }
         conn.execute(
             "INSERT INTO queue (op, payload_json, attempts, next_retry_at, last_error, created_at)
@@ -473,9 +475,9 @@ impl StateDb {
                 |r| r.get::<_, i64>(0),
             )
             .map_err(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => StateError::InvalidPayload(format!(
-                    "operasi antrean id {queue_id} tidak ditemukan"
-                )),
+                rusqlite::Error::QueryReturnedNoRows => {
+                    StateError::InvalidPayload(format!("queue operation id {queue_id} not found"))
+                }
                 other => StateError::Db(other),
             })?;
         let attempts = current + 1;
@@ -856,7 +858,7 @@ mod tests {
         let db = StateDb::open_in_memory().expect("db memory");
         let mut original = sample_entry();
         original.state = EntryState::Conflict;
-        let mut copy = Entry::new_file("Dokumen/halo (konflik 2026-12-31 10-00).txt");
+        let mut copy = Entry::new_file("Dokumen/halo (conflict 2026-12-31 10-00).txt");
         copy.content_hash = Some("hash-remote".into());
         copy.state = EntryState::Conflict;
         let q1 = db

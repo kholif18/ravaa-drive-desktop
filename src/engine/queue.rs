@@ -90,12 +90,12 @@ pub enum Operation {
         /// `updatedAt` server saat direncanakan (untuk entri state).
         updated_at_remote: Option<String>,
         /// Hasil unduhan adalah pihak "suntingan menang" pada konflik
-        /// hapus-vs-sunting: entri ditandai konflik (dibekukan) alih-alih
+        /// hapus-vs-sunting: entri dimark conflict (dibekukan) alih-alih
         /// langsung synced, menunggu pilihan manual (M4).
         #[serde(default)]
         mark_conflict: bool,
     },
-    /// Simpan salinan versi server sebagai file `(konflik <waktu>)` di
+    /// Simpan salinan versi server sebagai file `(conflict <waktu>)` di
     /// samping file lokal — inti *keep both* untuk ubah-dua-sisi (M4).
     /// Selesai dengan dua entri konflik: orisinal (metadata server) +
     /// salinan (server_id None).
@@ -220,7 +220,7 @@ pub enum Operation {
     /// Kedua sisi sudah tidak punya entri ini — hapus dari base.
     /// **Tidak** masuk antrean jaringan.
     DropBase {
-        /// Path entri yang dibuang dari state.
+        /// Path entri yang didrop from state.
         path: String,
     },
 }
@@ -282,57 +282,59 @@ impl Operation {
     /// Satu baris laporan Bahasa Indonesia untuk CLI `plan`/`status`.
     pub fn describe(&self) -> String {
         match self {
-            Operation::CreateFolderRemote { path } => format!("buat folder di server      {path}"),
+            Operation::CreateFolderRemote { path } => {
+                format!("create folder on server      {path}")
+            }
             Operation::CreateFolderLocal { path, .. } => {
-                format!("buat folder lokal         {path}")
+                format!("create local folder         {path}")
             }
             Operation::Upload {
                 path, overwrite, ..
             } => {
                 if *overwrite {
-                    format!("upload (timpa server)     {path}")
+                    format!("upload (overwrite server)     {path}")
                 } else {
-                    format!("upload baru               {path}")
+                    format!("new upload               {path}")
                 }
             }
             Operation::Download { path, .. } => format!("download                  {path}"),
             Operation::PreserveRemoteCopy {
                 path, copy_path, ..
             } => {
-                format!("simpan salinan konflik     {path} -> {copy_path}")
+                format!("save conflict copy     {path} -> {copy_path}")
             }
             Operation::MarkConflict { path, .. } => {
-                format!("tandai konflik            {path}")
+                format!("mark conflict            {path}")
             }
             Operation::ResolveLocal { path, .. } => {
-                format!("resolusi: pakai lokal      {path}")
+                format!("resolve: use local      {path}")
             }
             Operation::ResolveRemote { path, .. } => {
-                format!("resolusi: pakai server     {path}")
+                format!("resolve: use server     {path}")
             }
             Operation::KeepBoth {
                 path, copy_path, ..
             } => {
-                format!("resolusi: simpan keduanya  {path} + {copy_path}")
+                format!("resolve: keep both  {path} + {copy_path}")
             }
             Operation::DeleteLocal { path, kind } => {
-                format!("hapus lokal ({kind:?})      {path}")
+                format!("delete local ({kind:?})      {path}")
             }
             Operation::TrashRemote { path, kind, .. } => {
-                format!("trash di server ({kind:?}) {path}")
+                format!("trash on server ({kind:?}) {path}")
             }
             Operation::RenameLocal { from, to, .. } => {
-                format!("rename lokal (dari server) {from} -> {to}")
+                format!("rename local (from server) {from} -> {to}")
             }
             Operation::MoveRemote {
                 from_path, to_path, ..
             } => {
-                format!("pindah di server           {from_path} -> {to_path}")
+                format!("move on server           {from_path} -> {to_path}")
             }
             Operation::RefreshState { path, .. } => {
-                format!("segarkan state (sama)      {path}")
+                format!("refresh state (unchanged)      {path}")
             }
-            Operation::DropBase { path } => format!("buang dari state           {path}"),
+            Operation::DropBase { path } => format!("drop from state           {path}"),
         }
     }
 }
@@ -387,7 +389,7 @@ mod tests {
             },
             Operation::PreserveRemoteCopy {
                 path: "c.txt".into(),
-                copy_path: "c (konflik 2026-12-31 10-00).txt".into(),
+                copy_path: "c (conflict 2026-12-31 10-00).txt".into(),
                 server_id: "f1".into(),
                 expected_size: Some(12),
                 expected_hash: Some("abc".into()),
@@ -395,7 +397,7 @@ mod tests {
             },
             Operation::KeepBoth {
                 path: "c.txt".into(),
-                copy_path: "c (konflik 2026-12-31 10-00).txt".into(),
+                copy_path: "c (conflict 2026-12-31 10-00).txt".into(),
             },
             Operation::TrashRemote {
                 path: "d".into(),

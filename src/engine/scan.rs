@@ -24,15 +24,15 @@ const HASH_BUFFER_BYTES: usize = 64 * 1024;
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
     /// Folder sinkron tidak ada / bukan direktori / gagal dibaca.
-    #[error("scan lokal: {0}")]
+    #[error("local scan: {0}")]
     Io(String),
     /// Dua entri remote memetakan ke path lokal yang sama — server tidak
     /// seharusnya begini (nama unik per folder); berhenti daripada
     /// menebak mana yang benar.
-    #[error("path remote ganda: {0}")]
+    #[error("duplicate remote path: {0}")]
     DuplicateRemotePath(String),
     /// Entri remote menunjuk folder induk yang tidak ada di pohon.
-    #[error("induk remote tidak ditemukan untuk: {0}")]
+    #[error("remote parent not found for: {0}")]
     OrphanRemote(String),
 }
 
@@ -362,7 +362,7 @@ pub async fn scan_local(
 ) -> Result<BTreeMap<String, LocalEntry>, ScanError> {
     if !root.is_dir() {
         return Err(ScanError::Io(format!(
-            "folder sinkron tidak ada atau bukan direktori: {}",
+            "sync folder missing or not a directory: {}",
             root.display()
         )));
     }

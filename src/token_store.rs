@@ -20,10 +20,10 @@ pub const KEYRING_SERVICE: &str = "ravaa-drive-desktop";
 pub enum TokenStoreError {
     /// Keyring OS mengembalikan error (backend tak tersedia, terkunci, …).
     /// Pesan keyring sendiri tidak memuat kredensial.
-    #[error("keyring OS: {0}")]
+    #[error("OS keyring: {0}")]
     Keyring(#[from] keyring::Error),
     /// Token yang akan disimpan kosong.
-    #[error("token kosong tidak disimpan ke keyring")]
+    #[error("empty token is not stored to the keyring")]
     EmptyToken,
 }
 
@@ -39,13 +39,13 @@ pub fn friendly_message(err: &TokenStoreError) -> String {
     match err {
         TokenStoreError::Keyring(keyring::Error::PlatformFailure(_))
         | TokenStoreError::Keyring(keyring::Error::NoStorageAccess(_)) => {
-            "Keyring OS tidak bisa diakses — pastikan Secret Service \
-             (gnome-keyring/KWallet) sedang berjalan dan sesi desktop aktif, \
-             lalu coba lagi"
+            "The OS keyring is inaccessible — make sure Secret Service \
+             (gnome-keyring/KWallet) is running and the desktop session is active, \
+             then try again"
                 .to_string()
         }
-        TokenStoreError::Keyring(other) => format!("keyring OS: {other}"),
-        TokenStoreError::EmptyToken => "token kosong tidak disimpan ke keyring".to_string(),
+        TokenStoreError::Keyring(other) => format!("OS keyring: {other}"),
+        TokenStoreError::EmptyToken => "empty token is not stored to the keyring".to_string(),
     }
 }
 
@@ -106,14 +106,14 @@ mod tests {
             std::io::Error::other("dbus mati"),
         )));
         let msg = friendly_message(&platform);
-        assert!(msg.contains("Keyring OS tidak bisa diakses"), "{msg}");
+        assert!(msg.contains("OS keyring is inaccessible"), "{msg}");
         assert!(msg.contains("Secret Service"), "{msg}");
 
         let no_entry = TokenStoreError::Keyring(keyring::Error::NoEntry);
-        assert!(friendly_message(&no_entry).contains("keyring OS:"));
+        assert!(friendly_message(&no_entry).contains("OS keyring:"));
         assert_eq!(
             friendly_message(&TokenStoreError::EmptyToken),
-            "token kosong tidak disimpan ke keyring"
+            "empty token is not stored to the keyring"
         );
     }
 

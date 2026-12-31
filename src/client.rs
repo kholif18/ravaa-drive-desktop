@@ -29,7 +29,7 @@ pub const LIST_PAGE_LIMIT: u16 = 100;
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
     /// Konfigurasi client tidak valid (URL/token kosong, dsb.).
-    #[error("konfigurasi client tidak valid: {0}")]
+    #[error("invalid client configuration: {0}")]
     InvalidConfig(String),
     /// Gagal jaringan / transport HTTP.
     #[error("transport: {0}")]
@@ -39,7 +39,7 @@ pub enum ClientError {
     Io(#[from] std::io::Error),
     /// Server menolak token (401): token dicabut/kedaluwarsa/salah server.
     /// Pemanggil wajib berhenti dan menampilkan "sesi berakhir — sambungkan ulang".
-    #[error("tidak terautentikasi (401): {0}")]
+    #[error("unauthenticated (401): {0}")]
     Unauthorized(String),
     /// Server menjawab `{success:false,error:…}` atau status non-2xx.
     #[error("api (http {status}): {message}")]
@@ -50,7 +50,7 @@ pub enum ClientError {
         message: String,
     },
     /// Respons server tidak sesuai kontrak yang diharapkan.
-    #[error("respons server tidak sesuai kontrak: {0}")]
+    #[error("server response doesn't match the expected contract: {0}")]
     Malformed(String),
 }
 
@@ -417,7 +417,7 @@ where
             } else {
                 t.parse::<i64>()
                     .map(Some)
-                    .map_err(|_| serde::de::Error::custom("string angka tidak valid"))
+                    .map_err(|_| serde::de::Error::custom("invalid numeric string"))
             }
         }
         Some(other) => Err(serde::de::Error::custom(format!(
@@ -440,7 +440,7 @@ fn extract_error_message(body: &str) -> String {
     }
     let trimmed = body.trim();
     if trimmed.is_empty() {
-        "respons kosong".to_string()
+        "empty response".to_string()
     } else {
         truncate(trimmed, 300)
     }
@@ -466,13 +466,13 @@ impl ServerClient {
     pub fn new(base_url: &str, token: &str) -> Result<Self, ClientError> {
         let trimmed = base_url.trim().trim_end_matches('/');
         if trimmed.is_empty() {
-            return Err(ClientError::InvalidConfig("url server kosong".to_string()));
+            return Err(ClientError::InvalidConfig("empty server URL".to_string()));
         }
         reqwest::Url::parse(trimmed)
-            .map_err(|e| ClientError::InvalidConfig(format!("url server tidak valid: {e}")))?;
+            .map_err(|e| ClientError::InvalidConfig(format!("invalid server URL: {e}")))?;
         let token = token.trim();
         if token.is_empty() {
-            return Err(ClientError::InvalidConfig("token kosong".to_string()));
+            return Err(ClientError::InvalidConfig("empty token".to_string()));
         }
         Ok(Self {
             http: build_http_client()?,
@@ -503,7 +503,7 @@ impl ServerClient {
     ) -> Result<MobileLogin, ClientError> {
         let trimmed = base_url.trim().trim_end_matches('/');
         reqwest::Url::parse(trimmed)
-            .map_err(|e| ClientError::InvalidConfig(format!("url server tidak valid: {e}")))?;
+            .map_err(|e| ClientError::InvalidConfig(format!("invalid server URL: {e}")))?;
         let http = build_http_client()?;
         let resp = http
             .post(format!("{trimmed}/api/auth/mobile-login"))
@@ -515,19 +515,19 @@ impl ServerClient {
             .send()
             .await?;
         let data = parse_envelope(resp).await?;
-        serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data mobile-login: {e}")))
+        serde_json::from_value(data).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of mobile-login data: {e}"))
+        })
     }
 
     /// Uji login: `GET /api/auth/me` → identitas user token ini.
     pub async fn me(&self) -> Result<UserInfo, ClientError> {
         let data = self.get_data("/api/auth/me").await?;
-        let user = data
-            .get("user")
-            .cloned()
-            .ok_or_else(|| ClientError::Malformed("data /api/auth/me tanpa field user".into()))?;
+        let user = data.get("user").cloned().ok_or_else(|| {
+            ClientError::Malformed("data from /api/auth/me is missing the user field".into())
+        })?;
         serde_json::from_value(user)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data user: {e}")))
+            .map_err(|e| ClientError::Malformed(format!("unexpected shape of user data: {e}")))
     }
 
     /// Satu halaman listing: `GET /api/files?folderId=&limit=&cursor=`.
@@ -558,7 +558,7 @@ impl ServerClient {
             .await?;
         let data = parse_envelope(resp).await?;
         serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data listing: {e}")))
+            .map_err(|e| ClientError::Malformed(format!("unexpected shape of listing data: {e}")))
     }
 
     /// Seluruh isi satu folder: ikuti `nextCursor` sampai habis.
@@ -589,7 +589,7 @@ impl ServerClient {
             if let Some(c) = &cursor {
                 if !visited_cursors.insert(c.clone()) {
                     return Err(ClientError::Malformed(
-                        "cursor pagination berulang (server tidak maju)".into(),
+                        "repeated pagination cursor (server is not advancing)".into(),
                     ));
                 }
             }
@@ -615,7 +615,7 @@ impl ServerClient {
             while let Some(cur) = cursor.clone() {
                 if !visited.insert(cur.clone()) {
                     return Err(ClientError::Malformed(
-                        "cursor sapuan folder berulang (server tidak maju)".into(),
+                        "repeated folder-sweep cursor (server is not advancing)".into(),
                     ));
                 }
                 let page = self
@@ -691,10 +691,10 @@ impl ServerClient {
             .await?;
         let data = parse_envelope(resp).await?;
         let folder = data.get("folder").cloned().ok_or_else(|| {
-            ClientError::Malformed("data POST /api/folders tanpa field folder".into())
+            ClientError::Malformed("data from POST /api/folders is missing the folder field".into())
         })?;
         serde_json::from_value(folder)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data folder: {e}")))
+            .map_err(|e| ClientError::Malformed(format!("unexpected shape of folder data: {e}")))
     }
 
     /// Rename satu file: `PATCH /api/files/{id}` `{name}` → file terbaru.
@@ -710,12 +710,12 @@ impl ServerClient {
             .send()
             .await?;
         let data = parse_envelope(resp).await?;
-        let file = data
-            .get("file")
-            .cloned()
-            .ok_or_else(|| ClientError::Malformed("data PATCH file tanpa field file".into()))?;
-        serde_json::from_value(file)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data file hasil rename: {e}")))
+        let file = data.get("file").cloned().ok_or_else(|| {
+            ClientError::Malformed("data from PATCH file is missing the file field".into())
+        })?;
+        serde_json::from_value(file).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of rename result data: {e}"))
+        })
     }
 
     /// Trash satu file (soft-delete): `PATCH /api/files/{id}` `{isTrashed:true}`.
@@ -731,12 +731,12 @@ impl ServerClient {
             .send()
             .await?;
         let data = parse_envelope(resp).await?;
-        let file = data
-            .get("file")
-            .cloned()
-            .ok_or_else(|| ClientError::Malformed("data trash file tanpa field file".into()))?;
-        serde_json::from_value(file)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data file hasil trash: {e}")))
+        let file = data.get("file").cloned().ok_or_else(|| {
+            ClientError::Malformed("data from trash file is missing the file field".into())
+        })?;
+        serde_json::from_value(file).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of trash result data: {e}"))
+        })
     }
 
     /// Trash satu folder (soft-delete): `DELETE /api/folders/{id}`.
@@ -778,7 +778,7 @@ impl ServerClient {
             .await?;
         let data = parse_envelope(resp).await?;
         serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data bulk-move: {e}")))
+            .map_err(|e| ClientError::Malformed(format!("unexpected shape of bulk-move data: {e}")))
     }
 
     /// Upload satu file: `POST /api/files/upload` multipart streaming.
@@ -797,7 +797,7 @@ impl ServerClient {
         let metadata = tokio::fs::metadata(local_path).await?;
         if !metadata.is_file() {
             return Err(ClientError::InvalidConfig(format!(
-                "bukan file: {}",
+                "not a file: {}",
                 local_path.display()
             )));
         }
@@ -806,7 +806,7 @@ impl ServerClient {
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
             .ok_or_else(|| {
-                ClientError::InvalidConfig(format!("nama file kosong: {}", local_path.display()))
+                ClientError::InvalidConfig(format!("empty file name: {}", local_path.display()))
             })?;
         let file = tokio::fs::File::open(local_path).await?;
         let part =
@@ -830,19 +830,20 @@ impl ServerClient {
             .send()
             .await?;
         let data = parse_envelope(resp).await?;
-        let file = data
-            .get("file")
-            .cloned()
-            .ok_or_else(|| ClientError::Malformed("data upload tanpa field file".into()))?;
-        serde_json::from_value(file)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data file upload: {e}")))
+        let file = data.get("file").cloned().ok_or_else(|| {
+            ClientError::Malformed("data from upload is missing the file field".into())
+        })?;
+        serde_json::from_value(file).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of upload file data: {e}"))
+        })
     }
 
     /// Berkas & folder yang dibagikan kepadaku: `GET /api/files/shared`.
     pub async fn list_shared_with_me(&self) -> Result<SharedWithMe, ClientError> {
         let data = self.get_data("/api/files/shared").await?;
-        serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data shared-with-me: {e}")))
+        serde_json::from_value(data).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of shared-with-me data: {e}"))
+        })
     }
 
     /// Bagikan item ke pengguna lain: `POST /api/files/bulk-share`
@@ -867,8 +868,9 @@ impl ServerClient {
     /// Statistik penyimpanan akun: `GET /api/files/storage-stats`.
     pub async fn storage_stats(&self) -> Result<StorageStats, ClientError> {
         let data = self.get_data("/api/files/storage-stats").await?;
-        serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data storage-stats: {e}")))
+        serde_json::from_value(data).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of storage-stats data: {e}"))
+        })
     }
 
     /// Daftar versi satu file: `GET /api/files/{id}/versions`.
@@ -876,8 +878,9 @@ impl ServerClient {
         let data = self
             .get_data(&format!("/api/files/{file_id}/versions"))
             .await?;
-        serde_json::from_value(data)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data daftar versi: {e}")))
+        serde_json::from_value(data).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of version list data: {e}"))
+        })
     }
 
     /// Pulihkan satu versi menjadi isi file saat ini di server:
@@ -899,12 +902,12 @@ impl ServerClient {
             .send()
             .await?;
         let data = parse_envelope(resp).await?;
-        let file = data
-            .get("file")
-            .cloned()
-            .ok_or_else(|| ClientError::Malformed("data restore versi tanpa field file".into()))?;
-        serde_json::from_value(file)
-            .map_err(|e| ClientError::Malformed(format!("bentuk data file hasil restore: {e}")))
+        let file = data.get("file").cloned().ok_or_else(|| {
+            ClientError::Malformed("data from version restore is missing the file field".into())
+        })?;
+        serde_json::from_value(file).map_err(|e| {
+            ClientError::Malformed(format!("unexpected shape of restore result data: {e}"))
+        })
     }
 
     /// Unduh byte satu versi lama ke file lokal `dest`:
@@ -1046,7 +1049,10 @@ async fn parse_envelope(resp: reqwest::Response) -> Result<Value, ClientError> {
         return Err(ClientError::Unauthorized(extract_error_message(&body)));
     }
     let value: Value = serde_json::from_str(&body).map_err(|e| {
-        ClientError::Malformed(format!("body bukan JSON (http {}): {e}", status.as_u16()))
+        ClientError::Malformed(format!(
+            "response body is not JSON (http {}): {e}",
+            status.as_u16()
+        ))
     })?;
     match value.get("success").and_then(Value::as_bool) {
         Some(true) if status.is_success() => Ok(value.get("data").cloned().unwrap_or(Value::Null)),
@@ -1059,7 +1065,7 @@ async fn parse_envelope(resp: reqwest::Response) -> Result<Value, ClientError> {
             message: extract_error_message(&body),
         }),
         None => Err(ClientError::Malformed(format!(
-            "respons tanpa field success (http {})",
+            "response is missing the success field (http {})",
             status.as_u16()
         ))),
     }

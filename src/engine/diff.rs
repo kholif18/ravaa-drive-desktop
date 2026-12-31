@@ -8,7 +8,7 @@
 //! Kebijakan (spec §3–§4):
 //! - berubah di satu sisi → salin sisi itu ke sisi lain;
 //! - berubah di dua sisi dengan isi berbeda → **konflik keep both** (M4):
-//!   versi server disimpan sebagai salinan `(konflik <waktu>)`, versi
+//!   versi server disimpan sebagai salinan `(conflict <waktu>)`, versi
 //!   lokal tetap di path aslinya, keduanya ditandai konflik di state
 //!   dan dibekukan sampai resolusi manual memilih versi;
 //! - berubah di dua sisi dengan hash sama → cukup segarkan base;
@@ -57,7 +57,7 @@ pub struct Conflict {
 impl Conflict {
     /// Baris laporan untuk CLI.
     pub fn describe(&self) -> String {
-        format!("konflik ({:?}) {} — {}", self.kind, self.path, self.detail)
+        format!("conflict ({:?}) {} — {}", self.kind, self.path, self.detail)
     }
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn conflict_stamp_from_epoch(secs: i64) -> String {
     )
 }
 
-/// Nama salinan konflik untuk `path`: `nama (konflik <cap>).ext`
+/// Nama salinan konflik untuk `path`: `nama (conflict <cap>).ext`
 /// (spec §4). Cap diambil dari `updatedAt` server bila terbaca —
 /// deterministik antar-siklus (kunci deduplikasi antrean) — selain itu
 /// dari waktu sekarang UTC. Tabrakan nama diberi nomor `2`, `3`, …
@@ -202,9 +202,9 @@ pub fn conflict_copy_path(
     };
     let make = |n: u32| {
         let labeled_stem = if n <= 1 {
-            format!("{stem} (konflik {stamp})")
+            format!("{stem} (conflict {stamp})")
         } else {
-            format!("{stem} (konflik {stamp} {n})")
+            format!("{stem} (conflict {stamp} {n})")
         };
         let name = match ext {
             Some(ext) => format!("{labeled_stem}.{ext}"),
@@ -322,7 +322,7 @@ pub fn build_plan(
                 conflicts.push(conflict(
                     path_b,
                     ConflictKind::RemoteRenameVsLocalEdit,
-                    "di-rename di server, disunting lokal — kedua versi dipertahankan",
+                    "renamed on server, edited locally — both versions kept",
                 ));
             }
             None => {
@@ -330,7 +330,7 @@ pub fn build_plan(
                     conflicts.push(conflict(
                         &path_r,
                         ConflictKind::DeleteVsEdit,
-                        "dihapus lokal, disunting di server — suntingan server diunduh",
+                        "deleted locally, edited on server — server edit downloaded",
                     ));
                     ops.push(download_op(&path_r, snap_r, false));
                 } else {
@@ -437,12 +437,12 @@ pub fn build_plan(
                     let (kind, detail) = if r.is_none() || l.is_none() {
                         (
                             ConflictKind::DeleteVsEdit,
-                            "konflik belum selesai (terhapus di satu sisi) — pilih versi manual",
+                            "unresolved conflict (deleted on one side) — choose a version manually",
                         )
                     } else {
                         (
                             ConflictKind::ChangeChange,
-                            "konflik keep-both belum dipilih — versi lokal di path ini, salinan server di file (konflik …)",
+                            "keep-both conflict not yet resolved — local version at this path, server copy in the (conflict …) file",
                         )
                     };
                     conflicts.push(conflict(path, kind, detail));
@@ -494,7 +494,7 @@ pub fn build_plan(
                     conflicts.push(conflict(
                         path,
                         ConflictKind::DeleteVsEdit,
-                        "dihapus di server, disunting lokal — versi lokal dipertahankan",
+                        "deleted on server, edited locally — local version kept",
                     ));
                     // Bekukan di state DB: siklus berikutnya tidak
                     // mencoba menghapus/mengupload apa pun untuk path
@@ -519,7 +519,7 @@ pub fn build_plan(
                     conflicts.push(conflict(
                         path,
                         ConflictKind::DeleteVsEdit,
-                        "dihapus lokal, disunting di server — suntingan server diunduh",
+                        "deleted locally, edited on server — server edit downloaded",
                     ));
                     if r.kind == EntryKind::File {
                         // Suntingan menang dan terunduh, tetapi entri
@@ -574,7 +574,7 @@ pub fn build_plan(
                             });
                         } else {
                             // Keep both (M4): versi server disimpan
-                            // sebagai salinan `(konflik <waktu>)`, versi
+                            // sebagai salinan `(conflict <waktu>)`, versi
                             // lokal tetap di path aslinya. Ke kanan-jalan
                             // eksekusi menandai keduanya konflik di state
                             // sehingga siklus berikut membeku sampai
@@ -596,7 +596,7 @@ pub fn build_plan(
                             conflicts.push(conflict(
                                 path,
                                 ConflictKind::ChangeChange,
-                                "disunting di dua sisi — versi server disimpan sebagai salinan konflik, versi lokal tetap di path ini",
+                                "edited on both sides — server version saved as a conflict copy, local version stays at this path",
                             ));
                         }
                     }
@@ -636,13 +636,13 @@ pub fn build_plan(
                     conflicts.push(conflict(
                         path,
                         ConflictKind::ChangeChange,
-                        "baru di dua sisi dengan isi berbeda — versi server disimpan sebagai salinan konflik",
+                        "new on both sides with different content — server version saved as a conflict copy",
                     ));
                 } else {
                     conflicts.push(conflict(
                         path,
                         ConflictKind::ChangeChange,
-                        "baru di dua sisi dengan isi berbeda",
+                        "new on both sides with different content",
                     ));
                 }
             }
@@ -890,7 +890,7 @@ mod tests {
                 path, copy_path, ..
             } => {
                 assert_eq!(path, "a.txt");
-                assert_eq!(copy_path, "a (konflik 2026-12-31 10-00).txt");
+                assert_eq!(copy_path, "a (conflict 2026-12-31 10-00).txt");
             }
             other => panic!("tak terduga: {other:?}"),
         }
@@ -1216,7 +1216,7 @@ mod tests {
             Some("t2"),
         );
         original.state = EntryState::Conflict;
-        let mut copy = Entry::new_file("a (konflik 2026-12-31 10-00).txt");
+        let mut copy = Entry::new_file("a (conflict 2026-12-31 10-00).txt");
         copy.content_hash = Some("h-remote".into());
         copy.size = Some(6);
         copy.state = EntryState::Conflict;
@@ -1225,7 +1225,7 @@ mod tests {
             vec![
                 local_entry("a.txt", EntryKind::File, Some("h-lokal"), Some(5)),
                 local_entry(
-                    "a (konflik 2026-12-31 10-00).txt",
+                    "a (conflict 2026-12-31 10-00).txt",
                     EntryKind::File,
                     Some("h-remote"),
                     Some(6),
@@ -1340,7 +1340,7 @@ mod tests {
         assert_eq!(conflict_stamp_from_epoch(1_798_711_200), "2026-12-31 10-00");
         assert_eq!(conflict_stamp_from_epoch(0), "1970-01-01 00-00");
 
-        let occupied: BTreeSet<String> = ["Dokumen/a (konflik 2026-12-31 10-00).txt".to_string()]
+        let occupied: BTreeSet<String> = ["Dokumen/a (conflict 2026-12-31 10-00).txt".to_string()]
             .into_iter()
             .collect();
         assert_eq!(
@@ -1350,15 +1350,15 @@ mod tests {
                 0,
                 &occupied
             ),
-            "Dokumen/a (konflik 2026-12-31 10-00 2).txt"
+            "Dokumen/a (conflict 2026-12-31 10-00 2).txt"
         );
         assert_eq!(
             conflict_copy_path("README", None, 1_798_711_200, &BTreeSet::new()),
-            "README (konflik 2026-12-31 10-00)"
+            "README (conflict 2026-12-31 10-00)"
         );
         assert_eq!(
             conflict_copy_path("arsip.tar.gz", None, 1_798_711_200, &BTreeSet::new()),
-            "arsip.tar (konflik 2026-12-31 10-00).gz"
+            "arsip.tar (conflict 2026-12-31 10-00).gz"
         );
     }
 

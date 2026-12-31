@@ -124,7 +124,7 @@ pub fn run() {
         .manage(service)
         // Tutup jendela hanya menyembunyikannya ke tray — aplikasi tetap
         // hidup di latar (sync dari menu tray tetap bisa). Keluar
-        // sungguhan lewat menu tray "Keluar" (app.exit melewati handler ini).
+        // sungguhan lewat menu tray "Quit" (app.exit melewati handler ini).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -157,17 +157,12 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
-            let show_item = MenuItem::with_id(
-                app,
-                "show_window",
-                "Tampilkan Ravaa Drive",
-                true,
-                None::<&str>,
-            )?;
+            let show_item =
+                MenuItem::with_id(app, "show_window", "Show Ravaa Drive", true, None::<&str>)?;
             let sync_item = MenuItem::with_id(app, "sync_now", "Sync now", true, None::<&str>)?;
             let pause_item =
-                MenuItem::with_id(app, "toggle_pause", "Jeda sinkronisasi", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+                MenuItem::with_id(app, "toggle_pause", "Pause sync", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &sync_item, &pause_item, &quit_item])?;
 
             let pause_for_event = pause_item.clone();
@@ -203,7 +198,7 @@ pub fn run() {
                     }
                     "sync_now" => {
                         let service = handle_for_tray.state::<Arc<SyncService>>().inner().clone();
-                        set_tray_tooltip(&handle_for_tray, "Ravaa Drive Desktop — menyinkronkan…");
+                        set_tray_tooltip(&handle_for_tray, "Ravaa Drive Desktop — syncing…");
                         let handle_after = handle_for_tray.clone();
                         tauri::async_runtime::spawn(async move {
                             let text = match service.sync_now().await {
@@ -212,18 +207,17 @@ pub fn run() {
                                         "Ravaa Drive Desktop — idle".to_string()
                                     } else {
                                         format!(
-                                            "Ravaa Drive Desktop — {} konflik menunggu pemeriksaan",
+                                            "Ravaa Drive Desktop — {} conflicts awaiting review",
                                             report.conflicts.len()
                                         )
                                     }
                                 }
                                 Err(err) => {
                                     let msg = err.to_string();
-                                    if msg.contains("401") || msg.contains("belum diatur") {
-                                        "Ravaa Drive Desktop — sesi berakhir, sambungkan ulang"
-                                            .to_string()
+                                    if msg.contains("401") || msg.contains("not set") {
+                                        "Ravaa Drive Desktop — session ended, reconnect".to_string()
                                     } else {
-                                        "Ravaa Drive Desktop — offline / gagal (lihat jendela)"
+                                        "Ravaa Drive Desktop — offline / failed (see window)"
                                             .to_string()
                                     }
                                 }
@@ -236,9 +230,9 @@ pub fn run() {
                         let now_paused = !service.is_paused();
                         service.set_paused(now_paused);
                         let _ = pause_for_event.set_text(if now_paused {
-                            "Lanjutkan sinkronisasi"
+                            "Resume sync"
                         } else {
-                            "Jeda sinkronisasi"
+                            "Pause sync"
                         });
                     }
                     "quit" => {
@@ -279,15 +273,18 @@ pub fn run() {
                         Ok(st) => {
                             if !st.conflicts.is_empty() {
                                 format!(
-                                    "Ravaa Drive Desktop — {} konflik menunggu",
+                                    "Ravaa Drive Desktop — {} conflicts waiting",
                                     st.conflicts.len()
                                 )
                             } else if st.paused {
-                                "Ravaa Drive Desktop — dijeda".to_string()
+                                "Ravaa Drive Desktop — paused".to_string()
                             } else if st.queue.is_empty() {
                                 "Ravaa Drive Desktop — idle".to_string()
                             } else {
-                                format!("Ravaa Drive Desktop — {} antrean tertunda", st.queue.len())
+                                format!(
+                                    "Ravaa Drive Desktop — {} operations pending",
+                                    st.queue.len()
+                                )
                             }
                         }
                         Err(_) => "Ravaa Drive Desktop".to_string(),

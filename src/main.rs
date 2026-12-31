@@ -59,29 +59,29 @@ enum RunError {
 }
 
 const USAGE: &str = "\
-Penggunaan: ravaa-drive-desktop <perintah>
+Usage: ravaa-drive-desktop <command>
 
-Perintah Milestone 0:
-  whoami     uji login Bearer ke server (GET /api/auth/me)
-  list       listing rekursif pohon remote (folder + file)
+Milestone 0 commands:
+  whoami     test Bearer login against the server (GET /api/auth/me)
+  list       recursive listing of the remote tree (folders + files)
 
-Perintah Milestone 1 (sync manual CLI):
-  plan       tampilkan rencana sync (diff tiga arah) tanpa mengeksekusi
-  sync       jalankan satu siklus sync penuh dua arah lewat antrean persisten
-  status     isi antrean & konflik dari state DB lokal (tanpa jaringan)
-  token set      simpan token dari stdin ke keyring OS (per server)
-  token status   cek token di keyring (hanya prefiks yang ditampilkan)
-  token delete   hapus token dari keyring OS
-  autostart on|off|status  autostart saat login (on/off/status)
-  watch        daemon watcher: sync otomatis saat file berubah + scan berkala 60 dtk (Ctrl-C berhenti)
-  selective list|set <folder...> | clear   selective sync per folder (opt-in; default semua)
+Milestone 1 commands (manual CLI sync):
+  plan       show the sync plan (three-way diff) without executing it
+  sync       run one full two-way sync cycle via the persistent queue
+  status     local state DB queue & conflicts (no network)
+  token set      save a token from stdin to the OS keyring (per server)
+  token status   check the keyring token (only the prefix is shown)
+  token delete   remove the token from the OS keyring
+  autostart on|off|status  start at login (on/off/status)
+  watch        watcher daemon: auto-sync on file changes + periodic scan every 60s (Ctrl-C stops)
+  selective list|set <folder...> | clear   per-folder selective sync (opt-in; default all)
 
-Konfigurasi dev (environment):
-  RAVA_SERVER_URL   URL server (default http://127.0.0.1:2713)
-  RAVA_TOKEN        token ravaa_... (didahulukan atas file)
-  RAVA_TOKEN_FILE   path file token (default ./rt.txt, mode 600)
-  RAVA_SYNC_DIR     folder lokal sinkron (default ~/Ravaa Drive)
-  RAVA_STATE_DB     path state.db (default per-OS)
+Dev configuration (environment):
+  RAVA_SERVER_URL   server URL (default http://127.0.0.1:2713)
+  RAVA_TOKEN        ravaa_... token (takes precedence over file)
+  RAVA_TOKEN_FILE   token file path (default ./rt.txt, mode 600)
+  RAVA_SYNC_DIR     local sync folder (default ~/Ravaa Drive)
+  RAVA_STATE_DB     state.db path (per-OS default)
 ";
 
 #[tokio::main]
@@ -94,7 +94,7 @@ async fn main() -> ExitCode {
             // 401 diterjemahkan ke bahasa pengguna, bukan retry buta:
             // token dicabut di server = sambungkan ulang dengan token baru.
             eprintln!(
-                "error: sesi berakhir — sambungkan ulang (token ditolak server, 401): {message}"
+                "error: session ended — reconnect (token rejected by server, 401): {message}"
             );
             ExitCode::FAILURE
         }
@@ -119,7 +119,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             println!("user id   : {}", me.id);
             println!("email     : {}", me.email);
             if let Some(name) = &me.full_name {
-                println!("nama      : {name}");
+                println!("name      : {name}");
             }
             if let Some(role) = &me.role {
                 println!("role      : {role}");
@@ -135,7 +135,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             let tree = ravaa_drive_desktop::engine::scan::scan_remote(&client, None).await?;
             for folder in &tree.folders {
                 let count = match (folder.cnt_files, folder.cnt_children) {
-                    (Some(f), Some(c)) => format!(" ({f} file, {c} subfolder)"),
+                    (Some(f), Some(c)) => format!(" ({f} files, {c} subfolders)"),
                     _ => String::new(),
                 };
                 println!("[folder] {} ({}){}", folder.name, folder.id, count);
@@ -156,7 +156,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                 );
             }
             println!(
-                "total: {} folder, {} file",
+                "total: {} folders, {} files",
                 tree.folders.len(),
                 tree.files.len()
             );
@@ -168,9 +168,9 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             let state = StateDb::open(&config.state_db_path)?;
             let plan = collect_plan(&client, &state, &config.sync_root).await?;
             if plan.is_empty() {
-                println!("Tidak ada perubahan. Lokal dan server sudah sama.");
+                println!("No changes. Local and server are already in sync.");
             } else {
-                println!("Rencana sync (belum dieksekusi):");
+                println!("Sync plan (not executed yet):");
                 for op in &plan.ops {
                     println!("  {}", op.describe());
                 }
@@ -179,7 +179,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                 println!("  {}", conflict.describe());
             }
             println!(
-                "total: {} operasi ({} masuk antrean), {} konflik",
+                "total: {} operations ({} queued), {} conflicts",
                 plan.ops.len(),
                 plan.queueable_count(),
                 plan.conflicts.len()
@@ -190,27 +190,27 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             let (config, client) = client_from_config()?;
             let state = StateDb::open(&config.state_db_path)?;
             let report = run_sync(&client, &state, &config.sync_root).await?;
-            println!("sync selesai:");
-            println!("  direncanakan   : {} operasi", report.planned_ops);
-            println!("  masuk antrean  : {} operasi baru", report.enqueued);
-            println!("  tuntas         : {} operasi", report.completed);
-            println!("  state disegarkan: {} entri", report.refreshed);
-            println!("  dibuang dari state: {} entri", report.dropped);
+            println!("sync done:");
+            println!("  planned        : {} operations", report.planned_ops);
+            println!("  newly queued   : {} operations", report.enqueued);
+            println!("  completed      : {} operations", report.completed);
+            println!("  refreshed state: {} entries", report.refreshed);
+            println!("  dropped from state: {} entries", report.dropped);
             for failure in &report.failures {
                 println!(
-                    "  gagal (tetap di antrean): #{} {} — {}",
+                    "  failed (kept in queue): #{} {} — {}",
                     failure.queue_id, failure.op, failure.error
                 );
             }
             for conflict in &report.conflicts {
                 println!("  {}", conflict.describe());
             }
-            println!("  sisa antrean   : {} operasi", report.pending_queue);
+            println!("  remaining queue: {} operations", report.pending_queue);
             if report.failures.is_empty() {
                 Ok(())
             } else {
                 Err(RunError::Message(format!(
-                    "sync belum tuntas: {} operasi gagal dan tetap di antrean untuk retry",
+                    "sync incomplete: {} operations failed and remain in queue for retry",
                     report.failures.len()
                 )))
             }
@@ -231,17 +231,17 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                 .collect();
             let queue = state.list_queue()?;
             println!("server         : {}", config.server_url);
-            println!("folder lokal   : {}", config.sync_root.display());
+            println!("local folder   : {}", config.sync_root.display());
             println!("state db       : {}", config.state_db_path.display());
-            println!("entri tersinkron: {}", entries.len());
-            println!("konflik tercatat: {}", conflicts.len());
+            println!("synced entries : {}", entries.len());
+            println!("recorded conflicts: {}", conflicts.len());
             for entry in &conflicts {
-                println!("  konflik: {} (selesaikan via UI)", entry.path);
+                println!("  conflict: {} (resolve via the UI)", entry.path);
             }
             for entry in &conflict_copies {
-                println!("  salinan konflik: {}", entry.path);
+                println!("  conflict copy: {}", entry.path);
             }
-            println!("antrean tertunda: {} operasi", queue.len());
+            println!("pending queue  : {} operations", queue.len());
             for record in &queue {
                 let label = serde_json::from_str::<Operation>(&record.payload_json)
                     .map(|op| op.describe())
@@ -249,9 +249,9 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                 let retry = record
                     .next_retry_at
                     .map(|t| t.to_string())
-                    .unwrap_or_else(|| "segera".to_string());
+                    .unwrap_or_else(|| "soon".to_string());
                 println!(
-                    "  #{} {} (attempts={}, retry berikutnya: {}){}",
+                    "  #{} {} (attempts={}, next retry: {}){}",
                     record.id,
                     label,
                     record.attempts,
@@ -259,7 +259,7 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                     record
                         .last_error
                         .as_ref()
-                        .map(|e| format!(" — terakhir gagal: {e}"))
+                        .map(|e| format!(" — last failed: {e}"))
                         .unwrap_or_default()
                 );
             }
@@ -276,10 +276,10 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                     flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
             });
-            println!("watcher aktif pada {root_display} — berhenti dengan Ctrl-C");
+            println!("watcher active on {root_display} — stop with Ctrl-C");
             let summary = run_watch_loop(service, WatchConfig::default(), shutdown, None).await?;
             println!(
-                "watcher berhenti ({} siklus, {} sukses, {} gagal)",
+                "watcher stopped ({} cycles, {} succeeded, {} failed)",
                 summary.cycles, summary.succeeded, summary.failed
             );
             Ok(())
@@ -290,11 +290,9 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             match args.get(1).map(String::as_str) {
                 Some("list") => {
                     match ravaa_drive_desktop::engine::sync::selective_roots(&state)? {
-                        None => println!("Selective sync nonaktif: semua folder disinkronkan."),
+                        None => println!("Selective sync off: all folders are synced."),
                         Some(roots) => {
-                            println!(
-                                "Selective sync aktif — hanya folder berikut yang disinkronkan:"
-                            );
+                            println!("Selective sync on — only these folders are synced:");
                             for root in &roots {
                                 println!("  {}", if root.is_empty() { "(root)" } else { root });
                             }
@@ -306,23 +304,23 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                     let paths: Vec<String> = args.iter().skip(2).cloned().collect();
                     if paths.is_empty() {
                         return Err(RunError::Message(
-                            "pakai: selective set <folder...> (atau selective clear)".to_string(),
+                            "usage: selective set <folder...> (or selective clear)".to_string(),
                         ));
                     }
                     let stored = ravaa_drive_desktop::engine::sync::set_selective_roots(
                         &state,
                         Some(&paths),
                     )?;
-                    println!("Selective sync aktif untuk: {stored:?}");
+                    println!("Selective sync on for: {stored:?}");
                     Ok(())
                 }
                 Some("clear") => {
                     ravaa_drive_desktop::engine::sync::set_selective_roots(&state, None)?;
-                    println!("Selective sync dicabut: semua folder disinkronkan lagi.");
+                    println!("Selective sync cleared: all folders are synced again.");
                     Ok(())
                 }
                 _ => Err(RunError::Message(
-                    "pakai: selective list|set <folder...> | clear".to_string(),
+                    "usage: selective list|set <folder...> | clear".to_string(),
                 )),
             }
         }
@@ -338,34 +336,36 @@ async fn run(args: &[String]) -> Result<(), RunError> {
                     let mut input = String::new();
                     std::io::stdin().read_to_string(&mut input)?;
                     set_token(&server_url, &input)?;
-                    println!("Token tersimpan di keyring OS untuk {server_url}.");
+                    println!("Token stored in the OS keyring for {server_url}.");
                     Ok(())
                 }
-                Some("status") => match get_token(&server_url)? {
-                    Some(token) => {
-                        let prefix: String = token.chars().take(12).collect();
-                        println!("Token di keyring OS untuk {server_url}: ada (prefiks {prefix}…)");
-                        Ok(())
+                Some("status") => {
+                    match get_token(&server_url)? {
+                        Some(token) => {
+                            let prefix: String = token.chars().take(12).collect();
+                            println!("Token in the OS keyring for {server_url}: present (prefix {prefix}…)");
+                            Ok(())
+                        }
+                        None => {
+                            println!("Token in the OS keyring for {server_url}: missing");
+                            Ok(())
+                        }
                     }
-                    None => {
-                        println!("Token di keyring OS untuk {server_url}: belum ada");
-                        Ok(())
-                    }
-                },
+                }
                 Some("delete") => {
                     let removed = delete_token(&server_url)?;
                     println!(
-                        "Token keyring untuk {server_url}: {}",
+                        "Keyring token for {server_url}: {}",
                         if removed {
-                            "dihapus"
+                            "deleted"
                         } else {
-                            "memang tidak ada"
+                            "was already missing"
                         }
                     );
                     Ok(())
                 }
                 _ => Err(RunError::Message(
-                    "pakai: token set|status|delete".to_string(),
+                    "usage: token set|status|delete".to_string(),
                 )),
             }
         }
@@ -374,36 +374,34 @@ async fn run(args: &[String]) -> Result<(), RunError> {
             match args.get(1).map(String::as_str) {
                 Some("on") => {
                     autostart_set(true, &exec)?;
-                    println!("Autostart aktif (login berikutnya): {}", exec.display());
+                    println!("Autostart enabled (next login): {}", exec.display());
                     Ok(())
                 }
                 Some("off") => {
                     autostart_set(false, &exec)?;
-                    println!("Autostart nonaktif.");
+                    println!("Autostart disabled.");
                     Ok(())
                 }
                 Some("status") => {
                     println!(
                         "Autostart: {} ({})",
                         if ravaa_drive_desktop::autostart::is_enabled(&exec) {
-                            "aktif"
+                            "enabled"
                         } else {
-                            "tidak aktif"
+                            "disabled"
                         },
                         exec.display()
                     );
                     Ok(())
                 }
                 _ => Err(RunError::Message(
-                    "pakai: autostart on|off|status".to_string(),
+                    "usage: autostart on|off|status".to_string(),
                 )),
             }
         }
         Some(other) => {
-            eprintln!("perintah tidak dikenal: {other}\n\n{USAGE}");
-            Err(RunError::Message(format!(
-                "perintah tidak dikenal: {other}"
-            )))
+            eprintln!("unknown command: {other}\n\n{USAGE}");
+            Err(RunError::Message(format!("unknown command: {other}")))
         }
     }
 }

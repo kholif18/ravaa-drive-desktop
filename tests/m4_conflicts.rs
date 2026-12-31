@@ -50,7 +50,7 @@ fn conflict_copy_leaves(root: &Path, rel: &str) -> Vec<String> {
         .expect("baca folder")
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.contains(" (konflik "))
+        .filter(|name| name.contains(" (conflict "))
         .collect();
     out.sort();
     out
@@ -150,7 +150,7 @@ async fn m4_konflik_keep_both_resolusi_dan_ignore() {
     let copies = conflict_copy_leaves(&root, "konflik-a.txt");
     assert_eq!(copies.len(), 1, "harus ada tepat satu salinan: {copies:?}");
     assert!(
-        copies[0].starts_with("konflik-a (konflik "),
+        copies[0].starts_with("konflik-a (conflict "),
         "pola nama spec §4: {}",
         copies[0]
     );

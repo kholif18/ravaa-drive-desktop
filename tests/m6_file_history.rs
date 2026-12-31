@@ -82,7 +82,7 @@ async fn m6_riwayat_versi_list_unduh_dan_pulihkan() {
         .await
         .expect("unduh salinan versi");
     assert!(
-        dest.contains("(versi "),
+        dest.contains("(version "),
         "nama salinan berpola versi: {dest}"
     );
     assert_eq!(read_local(&root, &dest), V1);
@@ -119,5 +119,5 @@ async fn m6_riwayat_versi_list_unduh_dan_pulihkan() {
         .restore_version("tidak-ada.txt", "versi-apa")
         .await
         .expect_err("path tak dikenal harus gagal");
-    assert!(err.to_string().contains("tidak ada entri"), "{err}");
+    assert!(err.to_string().contains("no recorded entry"), "{err}");
 }

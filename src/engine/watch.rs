@@ -140,7 +140,7 @@ async fn run_cycle(
     on_cycle: &Option<CycleCallback>,
 ) {
     if service.is_paused() {
-        eprintln!("[watch] {reason}: dijeda — siklus dilewati");
+        eprintln!("[watch] {reason}: paused — cycle skipped");
         notify_cycle(on_cycle);
         return;
     }
@@ -150,7 +150,7 @@ async fn run_cycle(
             summary.succeeded += 1;
             if report.completed > 0 || report.planned_ops > 0 || !report.conflicts.is_empty() {
                 eprintln!(
-                    "[watch] {reason}: selesai ({} tuntas, {} sisa antrean, {} konflik)",
+                    "[watch] {reason}: done ({} completed, {} remaining in queue, {} conflicts)",
                     report.completed,
                     report.pending_queue,
                     report.conflicts.len()
@@ -159,9 +159,7 @@ async fn run_cycle(
         }
         Err(err) => {
             summary.failed += 1;
-            eprintln!(
-                "[watch] {reason}: belum bisa sync ({err}) — dicoba lagi pada siklus berikut"
-            );
+            eprintln!("[watch] {reason}: sync not possible yet ({err}) — will retry next cycle");
         }
     }
     notify_cycle(on_cycle);
@@ -183,7 +181,7 @@ pub async fn run_watch_loop(
     let initial_root = service.config_snapshot().sync_root;
     let mut watched = start_watcher(&initial_root)?;
     eprintln!(
-        "[watch] memantau {} (debounce {:?}, scan berkala {:?})",
+        "[watch] watching {} (debounce {:?}, periodic scan {:?})",
         initial_root.display(),
         config.debounce,
         config.periodic_interval
@@ -196,19 +194,19 @@ pub async fn run_watch_loop(
     while !shutdown.load(Ordering::SeqCst) {
         tokio::select! {
             _ = tick.tick() => {
-                run_cycle(&service, &mut summary, "scan berkala", &on_cycle).await;
+                run_cycle(&service, &mut summary, "periodic scan", &on_cycle).await;
             }
             event = watched.rx.recv() => {
                 match event {
                     Some(()) => {
                         wait_for_quiet(&mut watched.rx, config.debounce).await;
-                        run_cycle(&service, &mut summary, "perubahan file", &on_cycle).await;
+                        run_cycle(&service, &mut summary, "file change", &on_cycle).await;
                     }
                     None => {
                         // Kanal forwarding mati (watcher berhenti):
                         // bangun ulang agar daemon tidak buta diam-diam.
                         let root = service.config_snapshot().sync_root;
-                        eprintln!("[watch] watcher terputus, membangun ulang pada {}", root.display());
+                        eprintln!("[watch] watcher disconnected, rebuilding on {}", root.display());
                         watched = start_watcher(&root)?;
                     }
                 }
@@ -218,7 +216,7 @@ pub async fn run_watch_loop(
                 let current_root = service.config_snapshot().sync_root;
                 if current_root != watched.root {
                     eprintln!(
-                        "[watch] folder sinkron berganti {} -> {}",
+                        "[watch] sync folder changed {} -> {}",
                         watched.root.display(),
                         current_root.display()
                     );
@@ -228,7 +226,7 @@ pub async fn run_watch_loop(
         }
     }
     eprintln!(
-        "[watch] berhenti ({} siklus, {} sukses, {} gagal)",
+        "[watch] stopped ({} cycles, {} succeeded, {} failed)",
         summary.cycles, summary.succeeded, summary.failed
     );
     Ok(summary)

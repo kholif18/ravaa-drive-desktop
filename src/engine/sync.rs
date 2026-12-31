@@ -156,12 +156,14 @@ fn server_id_for_parent(
         None => Ok(None),
         Some(parent) => {
             let entry = state.get_entry(parent)?.ok_or_else(|| {
-                dispatch_message(format!("folder induk belum di state: {parent}"))
+                dispatch_message(format!("parent folder is not in state: {parent}"))
             })?;
             entry
                 .server_id
                 .ok_or_else(|| {
-                    dispatch_message(format!("folder induk belum terkonfirmasi server: {parent}"))
+                    dispatch_message(format!(
+                        "parent folder is not yet confirmed on the server: {parent}"
+                    ))
                 })
                 .map(Some)
         }
@@ -195,7 +197,7 @@ fn normalize_selector(raw: &str) -> Result<String, SyncError> {
     }
     if trimmed.split('/').any(|seg| seg.is_empty() || seg == "..") {
         return Err(SyncError::Message(format!(
-            "pemilih folder tidak valid (harus path relatif bersih): {raw:?}"
+            "invalid folder selector (must be a clean relative path): {raw:?}"
         )));
     }
     Ok(trimmed.to_string())
@@ -224,7 +226,7 @@ pub fn set_selective_roots(
         return Ok(None);
     }
     let json = serde_json::to_string(&normalized)
-        .map_err(|e| SyncError::Message(format!("serialisasi selective roots gagal: {e}")))?;
+        .map_err(|e| SyncError::Message(format!("failed to serialize selective roots: {e}")))?;
     state.set_meta(SELECTIVE_ROOTS_META_KEY, &json)?;
     Ok(Some(normalized))
 }
@@ -281,7 +283,7 @@ pub fn enqueue_plan(state: &StateDb, plan: &SyncPlan) -> Result<usize, SyncError
     let mut enqueued = 0_usize;
     for op in plan.ops.iter().filter(|op| op.is_queueable()) {
         let payload = serde_json::to_string(op)
-            .map_err(|e| SyncError::Message(format!("serialisasi operasi gagal: {e}")))?;
+            .map_err(|e| SyncError::Message(format!("failed to serialize operation: {e}")))?;
         let key = (op.kind_name().to_string(), payload.clone());
         if existing.insert(key) {
             state.enqueue(op.kind_name(), &payload, now)?;
@@ -326,7 +328,7 @@ async fn upload_and_entry(
     let metadata = tokio::fs::metadata(&abs).await?;
     if !metadata.is_file() {
         return Err(dispatch_message(format!(
-            "file lokal tidak ada atau bukan file: {path}"
+            "local file missing or not a file: {path}"
         )));
     }
     let content_hash = hash_file_sha256(&abs).await?;
@@ -382,7 +384,7 @@ async fn download_verified(
         if expected < 0 || part_len != expected as u64 {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(dispatch_message(format!(
-                "ukuran unduhan {} tidak cocok ({part_len} != {expected})",
+                "download size mismatch for {} ({part_len} != {expected})",
                 dest.display()
             )));
         }
@@ -392,7 +394,7 @@ async fn download_verified(
         if hash != expected_hash {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(dispatch_message(format!(
-                "hash unduhan {} tidak cocok dengan server",
+                "download hash mismatch for {} with the server",
                 dest.display()
             )));
         }
@@ -400,7 +402,7 @@ async fn download_verified(
     if dest.exists() {
         if dest.is_dir() {
             return Err(dispatch_message(format!(
-                "tujuan download adalah folder: {}",
+                "download destination is a folder: {}",
                 dest.display()
             )));
         }
@@ -536,7 +538,7 @@ async fn dispatch(
                 };
                 if !matches {
                     return Err(dispatch_message(format!(
-                        "salinan konflik sudah ada dengan isi berbeda: {copy_path}"
+                        "conflict copy already exists with different content: {copy_path}"
                     )));
                 }
                 DownloadedFile {
@@ -634,7 +636,7 @@ async fn dispatch(
             let copy_meta = tokio::fs::metadata(&copy_abs).await?;
             if !copy_meta.is_file() {
                 return Err(dispatch_message(format!(
-                    "salinan konflik tidak ada atau bukan file: {copy_path}"
+                    "conflict copy missing or not a file: {copy_path}"
                 )));
             }
             let copy_hash = hash_file_sha256(&copy_abs).await?;
@@ -653,7 +655,7 @@ async fn dispatch(
                         Some(f) => (f.id.clone(), f.updated_at.clone()),
                         None => {
                             return Err(dispatch_message(format!(
-                                    "upload salinan konflik ditolak server (409) dan salinan tak ditemukan di listing: {copy_path}"
+                                    "conflict copy upload rejected by server (409) and copy not found in listing: {copy_path}"
                                 )));
                         }
                     }
@@ -715,7 +717,7 @@ async fn dispatch(
                 if to_abs.exists() {
                     // Rename tidak boleh menimpa file lokal apa pun.
                     return Err(dispatch_message(format!(
-                        "tujuan rename lokal sudah ada: {to}"
+                        "local rename destination already exists: {to}"
                     )));
                 }
                 if let Some(parent) = to_abs.parent() {
@@ -724,14 +726,14 @@ async fn dispatch(
                 tokio::fs::rename(&from_abs, &to_abs).await?;
             } else if !to_abs.exists() {
                 return Err(dispatch_message(format!(
-                    "sumber rename lokal tidak ditemukan: {from}"
+                    "local rename source not found: {from}"
                 )));
             }
             // Jalan kedua di atas = rename sudah terjadi pada percobaan
             // sebelumnya yang mati sebelum complete_op (restart-safe).
             let mut entry = state
                 .get_entry(from)?
-                .ok_or_else(|| dispatch_message(format!("entri asal tidak di state: {from}")))?;
+                .ok_or_else(|| dispatch_message(format!("origin entry is not in state: {from}")))?;
             entry.path = to.clone();
             if updated_at_remote.is_some() {
                 entry.updated_at_remote = updated_at_remote.clone();
@@ -747,7 +749,7 @@ async fn dispatch(
             to_path,
         } => {
             let mut entry = state.get_entry(from_path)?.ok_or_else(|| {
-                dispatch_message(format!("entri asal tidak di state: {from_path}"))
+                dispatch_message(format!("origin entry is not in state: {from_path}"))
             })?;
             let from_parent = parent_rel(from_path);
             let to_parent = parent_rel(to_path);
@@ -758,7 +760,7 @@ async fn dispatch(
                     .await?;
                 if moved.moved < 1 {
                     return Err(dispatch_message(format!(
-                        "server tidak memindahkan {from_path} (moved=0)"
+                        "server did not move {from_path} (moved=0)"
                     )));
                 }
             }
@@ -798,7 +800,7 @@ pub async fn execute_due_queue(
         let op: Operation = match serde_json::from_str(&record.payload_json) {
             Ok(op) => op,
             Err(e) => {
-                let message = format!("payload antrean rusak: {e}");
+                let message = format!("corrupt queue payload: {e}");
                 state.record_failure(record.id, &message, now)?;
                 report.failures.push(QueueFailure {
                     queue_id: record.id,

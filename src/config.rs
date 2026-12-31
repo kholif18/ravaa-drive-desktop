@@ -29,10 +29,10 @@ impl TokenSource {
     /// Label Bahasa Indonesia untuk UI/status.
     pub fn label(self) -> &'static str {
         match self {
-            TokenSource::None => "belum diatur",
+            TokenSource::None => "not set",
             TokenSource::Env => "environment",
-            TokenSource::Keyring => "keyring OS",
-            TokenSource::File => "file dev rt.txt",
+            TokenSource::Keyring => "OS keyring",
+            TokenSource::File => "rt.txt dev file",
         }
     }
 }
@@ -57,16 +57,16 @@ const DEFAULT_TOKEN_FILE_NAME: &str = "rt.txt";
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// Token tidak ditemukan di env maupun file.
-    #[error("token tidak ditemukan: set {ENV_TOKEN}, simpan via `token set` (keyring OS), atau buat file {DEFAULT_TOKEN_FILE_NAME} (mode 600)")]
+    #[error("token not found: set {ENV_TOKEN}, save via `token set` (OS keyring), or create file {DEFAULT_TOKEN_FILE_NAME} (mode 600)")]
     TokenNotFound,
     /// File token ada tetapi isinya kosong setelah di-trim.
-    #[error("file token {0} kosong")]
+    #[error("token file {0} is empty")]
     TokenFileEmpty(PathBuf),
     /// File token izinnya terlalu terbuka untuk token drive penuh.
-    #[error("file token {0} izinnya terlalu terbuka (harus 600, tanpa akses group/other) — jalankan: chmod 600 {0:?}")]
+    #[error("token file {0} permissions are too open (must be 600, no group/other access) — run: chmod 600 {0:?}")]
     TokenFileTooOpen(PathBuf),
     /// Gagal membaca file token.
-    #[error("gagal membaca file token {path}: {source}")]
+    #[error("failed to read token file {path}: {source}")]
     TokenFileRead {
         /// Path file token yang gagal dibaca.
         path: PathBuf,

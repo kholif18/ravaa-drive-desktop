@@ -61,8 +61,8 @@ impl From<crate::engine::scan::ScanError> for ServiceError {
 /// ("error sending request for url …").
 fn friendly_transport_message(server_url: &str) -> String {
     format!(
-        "Tidak bisa terhubung ke server ({server_url}) — periksa URL server \
-         di Pengaturan, koneksi internet/VPN, dan pastikan server Ravaa sudah menyala"
+        "Could not connect to the server ({server_url}) — check the server URL \
+         in Settings, your internet/VPN connection, and that the Ravaa server is running"
     )
 }
 
@@ -72,7 +72,7 @@ fn map_client_error(err: ClientError, server_url: &str) -> ServiceError {
     match err {
         ClientError::Transport(_) => ServiceError::Message(friendly_transport_message(server_url)),
         ClientError::Unauthorized(message) => ServiceError::Message(format!(
-            "sesi berakhir/token ditolak server (401): {message} — masuk lagi di Pengaturan"
+            "session ended / token rejected by server (401): {message} — sign in again in Settings"
         )),
         other => ServiceError::Message(other.to_string()),
     }
@@ -100,7 +100,9 @@ pub fn find_conflict_copy(entries: &[Entry], path: &str) -> Option<String> {
         Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => stem,
         _ => leaf,
     };
-    let prefix = format!("{stem} (konflik ");
+    // Salinan lama memakai label "(konflik ...)" — tetap dikenali
+    // agar resolusi salinan yang dibuat versi sebelumnya tidak rusak.
+    let prefixes = [format!("{stem} (conflict "), format!("{stem} (konflik ")];
     entries
         .iter()
         .filter(|e| {
@@ -108,7 +110,7 @@ pub fn find_conflict_copy(entries: &[Entry], path: &str) -> Option<String> {
                 && e.server_id.is_none()
                 && e.kind == EntryKind::File
                 && parent_rel(&e.path) == parent_rel(path)
-                && leaf_name(&e.path).starts_with(&prefix)
+                && prefixes.iter().any(|p| leaf_name(&e.path).starts_with(p))
         })
         .map(|e| e.path.clone())
         .next()
@@ -239,7 +241,7 @@ impl SyncService {
         // aplikasi belum pernah menjalankan siklus sync.
         std::fs::create_dir_all(&config.sync_root).map_err(|e| {
             ServiceError::Message(format!(
-                "Tidak bisa membuat folder sinkron {}: {e}",
+                "Failed to create sync folder {}: {e}",
                 config.sync_root.display()
             ))
         })?;
@@ -267,7 +269,7 @@ impl SyncService {
     fn require_client(&self) -> Result<ServerClient, ServiceError> {
         self.client_snapshot().ok_or_else(|| {
             ServiceError::Message(
-                "token belum diatur — isi Pengaturan (server + token perangkat) dulu".to_string(),
+                "token is not set — fill in Settings (server + device token) first".to_string(),
             )
         })
     }
@@ -301,7 +303,7 @@ impl SyncService {
         if let Some(t) = &token {
             if t.trim().is_empty() {
                 return Err(ServiceError::Message(
-                    "token kosong tidak diterapkan".to_string(),
+                    "empty token was not applied".to_string(),
                 ));
             }
         }
@@ -472,7 +474,7 @@ impl SyncService {
             .await
             .map_err(|e| match e {
                 ClientError::Unauthorized(message) => ServiceError::Message(format!(
-                    "login ditolak server — periksa email/password: {message}"
+                    "login rejected by server — check email/password: {message}"
                 )),
                 ClientError::Transport(_) => {
                     ServiceError::Message(friendly_transport_message(server_url))
@@ -528,8 +530,7 @@ impl SyncService {
     ) -> Result<QueueExecutionReport, ServiceError> {
         if self.is_paused() {
             return Err(ServiceError::Message(
-                "sinkronisasi sedang dijeda — lanjutkan dulu untuk menyelesaikan konflik"
-                    .to_string(),
+                "sync is paused — resume first to resolve conflicts".to_string(),
             ));
         }
         let config = self.config_snapshot();
@@ -537,18 +538,19 @@ impl SyncService {
         let paused = find_paused_dirs(&root).unwrap_or_default();
         if is_paused_path(path, &paused) {
             return Err(ServiceError::Message(format!(
-                "{path} berada di folder yang dijeda (.ravaapause) — cabut jeda dulu"
+                "{path} is in a paused folder (.ravaapause) — unpause it first"
             )));
         }
         let client = self.require_client()?;
 
         let entries = self.state.list_entries()?;
-        let base = entries.iter().find(|e| e.path == path).ok_or_else(|| {
-            ServiceError::Message(format!("tidak ada entri tercatat untuk {path}"))
-        })?;
+        let base = entries
+            .iter()
+            .find(|e| e.path == path)
+            .ok_or_else(|| ServiceError::Message(format!("no recorded entry for {path}")))?;
         if base.state != EntryState::Conflict || base.server_id.is_none() {
             return Err(ServiceError::Message(format!(
-                "{path} bukan konflik tercatat yang bisa dipilih"
+                "{path} is not a recorded conflict that can be resolved"
             )));
         }
         let copy_path = find_conflict_copy(&entries, path);
@@ -569,7 +571,7 @@ impl SyncService {
             ConflictChoice::Local => {
                 if !local_is_file {
                     return Err(ServiceError::Message(format!(
-                        "versi lokal {path} tidak ada untuk dipilih"
+                        "local version of {path} does not exist to choose"
                     )));
                 }
                 Operation::ResolveLocal {
@@ -580,12 +582,12 @@ impl SyncService {
             ConflictChoice::Remote => {
                 let Some(remote) = remote else {
                     return Err(ServiceError::Message(format!(
-                        "versi server {path} tidak ada (sudah terhapus di server) — pakai versi lokal"
+                        "server version of {path} does not exist (already deleted on server) — use the local version"
                     )));
                 };
                 if remote.kind != EntryKind::File {
                     return Err(ServiceError::Message(format!(
-                        "{path} di server bukan file"
+                        "{path} on the server is not a file"
                     )));
                 }
                 Operation::ResolveRemote {
@@ -600,12 +602,12 @@ impl SyncService {
             ConflictChoice::KeepBoth => {
                 let Some(copy) = copy_path else {
                     return Err(ServiceError::Message(format!(
-                        "tidak ada salinan konflik untuk {path} yang bisa disimpan keduanya"
+                        "no conflict copy for {path} to keep both of"
                     )));
                 };
                 if !local_is_file || remote.is_none() {
                     return Err(ServiceError::Message(format!(
-                        "keep both butuh versi lokal dan versi server — salah satu tidak ada untuk {path}"
+                        "keep both needs a local and a server version — one is missing for {path}"
                     )));
                 }
                 Operation::KeepBoth {
@@ -616,7 +618,7 @@ impl SyncService {
         };
 
         let payload = serde_json::to_string(&op)
-            .map_err(|e| ServiceError::Message(format!("serialisasi resolusi gagal: {e}")))?;
+            .map_err(|e| ServiceError::Message(format!("resolution serialization failed: {e}")))?;
         let already_queued = self
             .state
             .list_queue()?
@@ -633,19 +635,20 @@ impl SyncService {
     /// yang bukan berkas tersinkron atau sedang konflik (konflik harus
     /// diselesaikan dulu lewat jalur resolusi).
     fn server_file_for_path(&self, path: &str) -> Result<(String, String), ServiceError> {
-        let entry = self.state.get_entry(path)?.ok_or_else(|| {
-            ServiceError::Message(format!("tidak ada entri tercatat untuk {path}"))
-        })?;
+        let entry = self
+            .state
+            .get_entry(path)?
+            .ok_or_else(|| ServiceError::Message(format!("no recorded entry for {path}")))?;
         if entry.kind != EntryKind::File {
-            return Err(ServiceError::Message(format!("{path} bukan berkas")));
+            return Err(ServiceError::Message(format!("{path} is not a file")));
         }
         if entry.state == EntryState::Conflict {
             return Err(ServiceError::Message(format!(
-                "{path} sedang konflik — selesaikan dulu lewat tab Konflik"
+                "{path} is in conflict — resolve it first via the Conflicts tab"
             )));
         }
         let server_id = entry.server_id.ok_or_else(|| {
-            ServiceError::Message(format!("{path} belum terkonfirmasi di server"))
+            ServiceError::Message(format!("{path} is not yet confirmed on the server"))
         })?;
         Ok((server_id, self.config_snapshot().server_url))
     }
@@ -671,7 +674,7 @@ impl SyncService {
     ) -> Result<QueueExecutionReport, ServiceError> {
         if self.is_paused() {
             return Err(ServiceError::Message(
-                "sinkronisasi sedang dijeda — lanjutkan dulu untuk memulihkan versi".to_string(),
+                "sync is paused — resume first to restore a version".to_string(),
             ));
         }
         let (server_id, server_url) = self.server_file_for_path(path)?;
@@ -690,7 +693,7 @@ impl SyncService {
             mark_conflict: false,
         };
         let payload = serde_json::to_string(&op)
-            .map_err(|e| ServiceError::Message(format!("serialisasi unduhan gagal: {e}")))?;
+            .map_err(|e| ServiceError::Message(format!("download serialization failed: {e}")))?;
         let already_queued = self
             .state
             .list_queue()?
@@ -729,7 +732,7 @@ impl SyncService {
             .find(|v| v.id == version_id)
             .ok_or_else(|| {
                 ServiceError::Message(format!(
-                    "versi {version_id} tidak ditemukan di server untuk {path}"
+                    "version {version_id} was not found on the server for {path}"
                 ))
             })?;
         let stamp = version
@@ -749,9 +752,9 @@ impl SyncService {
         };
         let make_name = |n: u32| {
             let labeled = if n <= 1 {
-                format!("{stem} (versi {stamp})")
+                format!("{stem} (version {stamp})")
             } else {
-                format!("{stem} (versi {stamp} {n})")
+                format!("{stem} (version {stamp} {n})")
             };
             let name = match &ext {
                 Some(ext) => format!("{labeled}.{ext}"),
@@ -774,10 +777,10 @@ impl SyncService {
             .await
             .map_err(|e| map_client_error(e, &server_url))?;
         let dest_meta = std::fs::metadata(&dest)
-            .map_err(|e| ServiceError::Message(format!("metadata salinan gagal: {e}")))?;
+            .map_err(|e| ServiceError::Message(format!("copy metadata failed: {e}")))?;
         let dest_hash = crate::engine::scan::hash_file_sha256(&dest)
             .await
-            .map_err(|e| ServiceError::Message(format!("hash salinan gagal: {e}")))?;
+            .map_err(|e| ServiceError::Message(format!("copy hash failed: {e}")))?;
         self.state.upsert_entry(&Entry {
             path: candidate.clone(),
             server_id: None,
@@ -794,7 +797,7 @@ impl SyncService {
         let _ = self.state.log_activity(
             "download_version",
             path,
-            &format!("unduh salinan versi ke {candidate}"),
+            &format!("download version copy to {candidate}"),
             epoch_now_secs(),
         );
         Ok(candidate)
@@ -822,7 +825,7 @@ impl SyncService {
         let server_url = self.config_snapshot().server_url;
         let dir = downloads_dir();
         tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dir.display()))
+            ServiceError::Message(format!("Failed to create {}: {e}", dir.display()))
         })?;
         let leaf = safe_leaf_name(filename);
         let (stem, ext) = match leaf.rsplit_once('.') {
@@ -848,7 +851,7 @@ impl SyncService {
         let _ = self.state.log_activity(
             "download_shared",
             &leaf,
-            &format!("unduh shared ke {}", dest.display()),
+            &format!("download shared copy to {}", dest.display()),
             epoch_now_secs(),
         );
         Ok(dest.display().to_string())
@@ -865,7 +868,7 @@ impl SyncService {
         let server_url = self.config_snapshot().server_url;
         let dir = downloads_dir();
         tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dir.display()))
+            ServiceError::Message(format!("Failed to create {}: {e}", dir.display()))
         })?;
         let leaf = safe_leaf_name(name);
         let mut dest = dir.join(&leaf);
@@ -878,7 +881,10 @@ impl SyncService {
         let _ = self.state.log_activity(
             "download_shared_folder",
             &leaf,
-            &format!("unduh folder shared ke {} ({count} berkas)", dest.display()),
+            &format!(
+                "download shared folder to {} ({count} files)",
+                dest.display()
+            ),
             epoch_now_secs(),
         );
         Ok(dest.display().to_string())
@@ -892,7 +898,7 @@ impl SyncService {
         dest_dir: &std::path::Path,
     ) -> Result<u64, ServiceError> {
         tokio::fs::create_dir_all(dest_dir).await.map_err(|e| {
-            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dest_dir.display()))
+            ServiceError::Message(format!("Failed to create {}: {e}", dest_dir.display()))
         })?;
         let listing = client
             .list_folder_all(Some(folder_id))
@@ -926,7 +932,7 @@ impl SyncService {
     pub async fn sync_now(&self) -> Result<SyncReport, ServiceError> {
         if self.is_paused() {
             return Err(ServiceError::Message(
-                "sinkronisasi sedang dijeda — lanjutkan dulu untuk Sync now".to_string(),
+                "sync is paused — resume first to use Sync now".to_string(),
             ));
         }
         let config = self.config_snapshot();
@@ -976,7 +982,7 @@ mod tests {
             .sync_now()
             .await
             .expect_err("harus ditolak saat pause");
-        assert!(err.to_string().contains("dijeda"), "{err}");
+        assert!(err.to_string().contains("paused"), "{err}");
 
         service.set_paused(false);
         assert!(!service.is_paused());
@@ -987,7 +993,7 @@ mod tests {
             .sync_now()
             .await
             .expect_err("server mati harus gagal");
-        assert!(err.to_string().contains("Tidak bisa terhubung"), "{err}");
+        assert!(err.to_string().contains("Could not connect"), "{err}");
         assert!(
             !service.is_syncing(),
             "flag syncing harus reset sesudah gagal"
@@ -1010,7 +1016,7 @@ mod tests {
             .sync_now()
             .await
             .expect_err("sync tanpa token harus gagal");
-        assert!(err.to_string().contains("belum diatur"), "{err}");
+        assert!(err.to_string().contains("not set"), "{err}");
 
         // Lalu kredensial pertama bisa diterapkan tanpa restart service.
         service
@@ -1083,7 +1089,7 @@ mod tests {
             .list_versions("konflik.txt")
             .await
             .expect_err("konflik harus ditolak untuk riwayat");
-        assert!(err.to_string().contains("sedang konflik"), "{err}");
+        assert!(err.to_string().contains("is in conflict"), "{err}");
     }
 
     #[tokio::test]
@@ -1095,7 +1101,7 @@ mod tests {
             .await
             .expect_err("login ke port mati harus gagal");
         let text = err.to_string();
-        assert!(text.contains("Tidak bisa terhubung"), "{text}");
+        assert!(text.contains("Could not connect"), "{text}");
         assert!(text.contains("127.0.0.1:1"), "{text}");
         assert!(
             !text.contains("transport:"),
