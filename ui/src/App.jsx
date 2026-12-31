@@ -1450,7 +1450,7 @@ export default function App() {
                     <span className="min-w-0 truncate text-sm">{me.email}</span>
                     <button
                       type="button"
-                      className={`${btnGlass} shrink-0`}
+                      className="btn-danger rounded-xl px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 shrink-0"
                       onClick={handleLogout}
                       disabled={!!busy}
                     >

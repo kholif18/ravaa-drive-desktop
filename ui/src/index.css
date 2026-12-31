@@ -94,8 +94,14 @@ body {
   border: 1px solid var(--accent);
   color: #fff;
 }
+.btn-danger {
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #fff;
+}
 .btn-glass,
 .btn-accent,
+.btn-danger,
 .nav-item {
   transition:
     background-color 150ms ease,
@@ -110,12 +116,17 @@ body {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
+.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
 .btn-glass:active:not(:disabled),
 .nav-item:active:not(:disabled) {
   background: var(--btn-bg-active);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
 }
-.btn-accent:active:not(:disabled) {
+.btn-accent:active:not(:disabled),
+.btn-danger:active:not(:disabled) {
   filter: brightness(0.9);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
 }
@@ -129,6 +140,7 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .btn-glass,
   .btn-accent,
+  .btn-danger,
   .nav-item {
     transition: none;
   }
