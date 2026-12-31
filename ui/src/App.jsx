@@ -1537,14 +1537,14 @@ export default function App() {
                   <label className={labelCls} htmlFor="syncRoot">
                     Local sync folder
                   </label>
-                  <div className="flex flex-wrap items-stretch gap-2">
-                    <input
-                      id="syncRoot"
-                      className={`${inputCls} flex-1`}
-                      value={form.syncRoot}
-                      onChange={(e) => setForm({ ...form, syncRoot: e.target.value })}
-                      required
-                    />
+                  <input
+                    id="syncRoot"
+                    className={inputCls}
+                    value={form.syncRoot}
+                    onChange={(e) => setForm({ ...form, syncRoot: e.target.value })}
+                    required
+                  />
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       type="button"
                       className={btnGlass}
