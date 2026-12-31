@@ -11,19 +11,29 @@ import logoUrl from "./assets/logo.png";
 // mengembalikan token ke frontend.
 
 const glassPanel =
-  "rounded-2xl border border-white/[0.06] bg-white/[0.04] p-5 shadow-lg backdrop-blur-md";
+  "rounded-2xl border border-white/[0.06] bg-white/[0.04] p-4 shadow-lg backdrop-blur-md";
 const btnPrimary =
-  "rounded-xl bg-[#3b82f6] px-4 py-2 font-semibold text-white shadow-lg shadow-black/30 transition hover:bg-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
+  "rounded-xl bg-[#3b82f6] px-3.5 py-1.5 text-sm font-semibold text-white shadow-lg shadow-black/30 transition hover:bg-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
 const btnGlass =
-  "rounded-xl border border-white/[0.06] bg-white/[0.04] px-4 py-2 font-medium text-[#ededed] backdrop-blur-md transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
+  "rounded-xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-1.5 text-sm font-medium text-[#ededed] backdrop-blur-md transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "w-full rounded-xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-2.5 text-sm text-[#ededed] placeholder:text-[#a1a1aa] backdrop-blur-md transition focus:border-[#3b82f6]/60 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/25";
+  "w-full rounded-xl border border-white/[0.06] bg-white/[0.04] px-3 py-2 text-sm text-[#ededed] placeholder:text-[#a1a1aa] backdrop-blur-md transition focus:border-[#3b82f6]/60 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/25";
 const labelCls = "mb-1.5 block text-sm font-medium text-[#ededed]";
 const subText = "text-xs text-[#a1a1aa]";
 
 function formatRetry(epochSecs) {
   if (epochSecs == null) return "segera";
   return new Date(epochSecs * 1000).toLocaleString("id-ID");
+}
+
+function formatSyncTime(epochSecs) {
+  if (!epochSecs) return null;
+  return new Date(epochSecs * 1000).toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function EyeIcon() {
@@ -428,12 +438,12 @@ export default function App() {
   return (
     <div className="flex min-h-screen text-[#ededed]">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
-      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/[0.06] bg-[#0A0A0A]/80 p-5 backdrop-blur-md">
+      <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-4 border-r border-white/[0.06] bg-[#0A0A0A]/80 p-4 backdrop-blur-md">
         <div className="flex items-center gap-3">
           <img
             src={logoUrl}
             alt=""
-            className="h-11 w-11 shrink-0 drop-shadow-lg"
+            className="h-9 w-9 shrink-0 drop-shadow-lg"
           />
           <div className="min-w-0">
             <div className="truncate font-bold">Ravaa Drive</div>
@@ -478,12 +488,17 @@ export default function App() {
           <div className="mt-1 text-xs text-[#a1a1aa]">
             token: {pubConfig?.token_source ?? "…"}
           </div>
+          {status?.last_sync_at && (
+            <div className="mt-1 text-xs text-[#a1a1aa]">
+              terakhir sync {formatSyncTime(status.last_sync_at)}
+            </div>
+          )}
         </div>
       </aside>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
       <div className="flex-1">
-      <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-8">
+      <main className="mx-auto w-full max-w-3xl space-y-4 p-5">
         {notice && (
           <div
             className={`flex items-start justify-between gap-3 ${
@@ -507,7 +522,7 @@ export default function App() {
         {view === "status" && (
           <>
             <header>
-              <h1 className="text-3xl font-bold tracking-tight">Status sinkronisasi</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Status sinkronisasi</h1>
               <p className="mt-1 text-sm text-zinc-300">
                 {pubConfig
                   ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
@@ -531,11 +546,19 @@ export default function App() {
                 <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   Status
                 </div>
-                <div className="mt-1 font-semibold">{paused ? "Dijeda" : "Aktif"}</div>
+                <div className="mt-1 font-semibold">
+                  {status?.syncing || busy === "sync"
+                    ? "Menyinkronkan"
+                    : paused
+                      ? "Dijeda"
+                      : "Aktif"}
+                </div>
                 <div className={`mt-1 ${subText}`}>
-                  {busy === "sync"
-                    ? "menyinkronkan…"
-                    : "folder lokal biasa (offline-friendly)"}
+                  {status?.syncing || busy === "sync"
+                    ? "sinkronisasi latar berjalan…"
+                    : status?.last_sync_at
+                      ? `terakhir ${formatSyncTime(status.last_sync_at)}`
+                      : "folder lokal biasa (offline-friendly)"}
                 </div>
               </div>
               <div className={glassPanel}>
@@ -638,7 +661,7 @@ export default function App() {
         {view === "konflik" && (
           <>
             <header>
-              <h1 className="text-3xl font-bold tracking-tight">Konflik</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Konflik</h1>
               <p className="mt-1 text-sm text-zinc-300">
                 Kedua versi dipertahankan apa adanya sampai kamu memilih — tidak ada yang
                 ditimpa diam-diam.
@@ -709,7 +732,7 @@ export default function App() {
         {view === "pengaturan" && (
           <>
             <header>
-              <h1 className="text-3xl font-bold tracking-tight">Pengaturan</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Pengaturan</h1>
               <p className="mt-1 text-sm text-zinc-300">
                 Masuk dengan akunmu — token perangkat dibuat otomatis dan hanya disimpan di
                 keyring OS.

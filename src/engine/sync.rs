@@ -945,6 +945,9 @@ pub async fn run_sync(
     failures.extend(executed.failures);
 
     let pending_queue = state.list_queue()?.len();
+    // Catat waktu siklus berhasil jalan (untuk indikator UI "terakhir
+    // sinkron"). Best-effort: gagal tulis meta tidak menggagalkan sync.
+    let _ = state.set_meta("last_sync_at", &epoch_now_secs().to_string());
     Ok(SyncReport {
         planned_ops: plan.ops.len(),
         enqueued,

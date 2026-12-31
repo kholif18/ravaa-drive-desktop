@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn pesan_keyring_ramah_pengguna() {
         let platform = TokenStoreError::Keyring(keyring::Error::PlatformFailure(Box::new(
-            std::io::Error::new(std::io::ErrorKind::Other, "dbus mati"),
+            std::io::Error::other("dbus mati"),
         )));
         let msg = friendly_message(&platform);
         assert!(msg.contains("Keyring OS tidak bisa diakses"), "{msg}");

@@ -147,6 +147,10 @@ pub struct ServiceStatus {
     pub token_source: String,
     /// Apakah jeda aktif (sync manual ditolak).
     pub paused: bool,
+    /// Apakah siklus sync sedang berjalan sekarang (dari backend).
+    pub syncing: bool,
+    /// Epoch detik sync terakhir yang berhasil jalan; `null` bila belum pernah.
+    pub last_sync_at: Option<i64>,
     /// Jumlah entri tersinkron di state.
     pub entries: usize,
     /// Konflik orisinal yang tercatat di state (+ salinannya).
@@ -172,6 +176,7 @@ pub struct SyncService {
     /// jadi tanpa mutex tambahan di sini cukup `Send + Sync`.
     state: StateDb,
     paused: AtomicBool,
+    syncing: AtomicBool,
 }
 
 impl SyncService {
@@ -200,6 +205,7 @@ impl SyncService {
             client: RwLock::new(client),
             state,
             paused: AtomicBool::new(false),
+            syncing: AtomicBool::new(false),
         })
     }
 
@@ -231,6 +237,11 @@ impl SyncService {
     /// Status jeda saat ini.
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
+    }
+
+    /// Apakah siklus sync sedang berjalan sekarang.
+    pub fn is_syncing(&self) -> bool {
+        self.syncing.load(Ordering::SeqCst)
     }
 
     /// Ganti URL server + token saat runtime (dari Pengaturan UI setelah
@@ -329,6 +340,10 @@ impl SyncService {
             .collect::<Vec<_>>();
         let paused_prefixes = find_paused_dirs(&config.sync_root).unwrap_or_default();
         let selective = crate::engine::sync::selective_roots(&self.state)?;
+        let last_sync_at = self
+            .state
+            .get_meta("last_sync_at")?
+            .and_then(|s| s.trim().parse::<i64>().ok());
         let queue = db
             .list_queue()?
             .into_iter()
@@ -347,6 +362,8 @@ impl SyncService {
             sync_root: config.sync_root,
             token_source: config.token_source.label().to_string(),
             paused: self.is_paused(),
+            syncing: self.is_syncing(),
+            last_sync_at,
             entries: entries.len(),
             conflicts,
             conflict_copies,
@@ -555,14 +572,17 @@ impl SyncService {
         }
         let config = self.config_snapshot();
         let client = self.require_client()?;
-        run_sync(&client, &self.state, &config.sync_root)
+        self.syncing.store(true, Ordering::SeqCst);
+        let result = run_sync(&client, &self.state, &config.sync_root)
             .await
             .map_err(|e| match e {
                 SyncError::Client(ClientError::Transport(_)) => {
                     ServiceError::Message(friendly_transport_message(&config.server_url))
                 }
                 other => ServiceError::Sync(other),
-            })
+            });
+        self.syncing.store(false, Ordering::SeqCst);
+        result
     }
 }
 
@@ -600,6 +620,20 @@ mod tests {
 
         service.set_paused(false);
         assert!(!service.is_paused());
+
+        // Sync ke server mati (port 1 di config test) gagal dengan
+        // pesan manusiawi, dan flag syncing reset sesudahnya.
+        let err = service
+            .sync_now()
+            .await
+            .expect_err("server mati harus gagal");
+        assert!(err.to_string().contains("Tidak bisa terhubung"), "{err}");
+        assert!(
+            !service.is_syncing(),
+            "flag syncing harus reset sesudah gagal"
+        );
+        let after = service.status().await.expect("status");
+        assert!(!after.syncing);
     }
 
     #[tokio::test]
