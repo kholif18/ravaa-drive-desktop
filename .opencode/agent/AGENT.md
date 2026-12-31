@@ -113,6 +113,35 @@ Bentuk respons selalu `{success:true,data:…}` / `{success:false,error:…}`;
 - Nama: modul/fungsi `snake_case`, tipe `PascalCase`, konstanta
   `SCREAMING_SNAKE_CASE`, file `snake_case.rs`.
 
+## Standar layout halaman UI (wajib untuk halaman/fitur baru)
+
+Pola app-shell: window terkunci setinggi layar (`h-screen overflow-hidden`),
+sidebar tetap, area konten yang men-scroll. Setiap halaman **daftar**
+(Status, History, Shared with me, dan halaman daftar baru apa pun) wajib
+mengikuti pola yang sama — jangan biarkan satu halaman menjadi satu scroll
+besar yang membawa header/kartu atas ikut hilang, dan jangan biarkan kartu
+daftar berhenti di tengah dengan ruang kosong di bawahnya:
+
+- Root halaman: `flex min-h-0 flex-1 flex-col gap-4` di dalam `<main>`.
+- Header, kartu statistik ringkas, dan deret tombol aksi: `shrink-0` —
+  selalu terlihat, tidak ikut ter-scroll oleh daftar panjang.
+- Kartu daftar utama: `flex min-h-0 flex-1 flex-col` mengisi sisa lebar dan
+  tinggi window; daftar di dalamnya `min-h-0 flex-1 overflow-y-auto`
+  (scroll internal di dalam kartu). Rujukan: History, Recent activity di
+  Status, Shared with me.
+- Daftar sekunder (mis. Pending queue): tetap ringkas di atas area
+  fleksibel dengan tinggi maksimum + scroll internal sendiri
+  (`max-h-40 overflow-y-auto`), tidak mendorong kartu utama keluar.
+- Rantai lebar aman: pembungkus `min-w-0`, nama/path panjang `truncate`
+  atau `break-all` — halaman tidak boleh overflow horizontal.
+- Pengecualian: halaman form panjang (Settings) boleh scroll halaman
+  seperti sekarang; teks bantuannya singkat saja, tanpa paragraf petunjuk
+  bertele-tele dan tanpa path personal absolut (pakai bentuk universal
+  seperti `~/Ravaa Drive`, atau tidak ditampilkan sama sekali).
+
+Detail tombol dan gaya (hover hanya warna tanpa geser posisi, radius,
+bahasa UI Inggris mengikuti web) ada di skill `frontend-design`.
+
 ## Perintah
 
 ```bash
@@ -131,6 +160,8 @@ cargo tauri dev                                        # jalankan aplikasi (sete
 - [ ] Token tidak pernah ditulis plaintext (hanya keyring) dan tidak pernah di-log
 - [ ] Offline: operasi lokal masuk antrean, ter-flush otomatis saat online
 - [ ] Konflik tidak menimpa: kedua versi ada + tercatat di UI/state DB
+- [ ] Halaman UI baru mengikuti standar layout di skill `frontend-design`
+      (atas diam/`shrink-0`, kartu daftar fleksibel, scroll internal)
 
 ## Troubleshooting
 
