@@ -145,16 +145,20 @@ test tidak menimpa/menghapus apa pun diam-diam.
   Bukti & batas jujur: paket Linux `.deb` terbukti dibangun lokal
   (`tauri build --bundles deb`, 6,5 MB, isinya binary + `.desktop` +
   ikon terverifikasi `dpkg-deb -c`); AppImage gagal dibangun di mesin
-  dev ini (`linuxdeploy` tanpa library sistem penuh). Paket Windows
-  (`.msi`/NSIS) serta AppImage Linux disiapkan lewat CI
-  `.github/workflows/build.yml` (`windows-latest` / `ubuntu-24.04`,
-  tag `v*` → GitHub Release). Keputusan terbaru: **fokus Linux +
-  Windows dulu — macOS di-skip untuk sekarang** (dikeluarkan dari
-  matrix CI; menyusul, engine-nya sama). Code signing belum ada
-  (SmartScreen akan memperingatkan; tidak wajib di M5). Gerbang
-  "install sekali di Windows lalu autostart tiap menyalakan laptop"
-  secara mekanisme sudah lengkap (installer CI + autostart registry
-  M2) tetapi belum terverifikasi di mesin Windows sungguhan.
+  dev ini (`linuxdeploy` tanpa library sistem penuh) tetapi berhasil
+  di CI. CI `.github/workflows/build.yml` (`windows-latest` /
+  `ubuntu-24.04`, tag `v*` → GitHub Release) **sudah jalan hijau**
+  (run 52907823717): Release v0.1.0 berisi `.msi` + `setup.exe`
+  (Windows), `.deb` + `.rpm` + `.AppImage` (Linux) — jalan pertama
+  gagal soal cwd `beforeBuildCommand` dan `icon.ico`, keduanya
+  diperbaiki (commit `a5d39f9`, `5085b26`). Keputusan terbaru:
+  **fokus Linux + Windows dulu — macOS di-skip untuk sekarang**
+  (dikeluarkan dari matrix CI; menyusul, engine-nya sama). Code
+  signing belum ada (SmartScreen akan memperingatkan; tidak wajib
+  di M5). Gerbang "install sekali di Windows lalu autostart tiap
+  menyalakan laptop" secara mekanisme sudah lengkap (installer CI +
+  autostart registry M2) tetapi belum terverifikasi di mesin Windows
+  sungguhan — VM Windows untuk itu disiapkan terpisah.
 - [x] Selective sync per folder (opt-in) — hanya setelah Milestone 4 stabil.
 
   Bukti: `tests/m5_selective_sync.rs` — hanya folder terpilih yang
