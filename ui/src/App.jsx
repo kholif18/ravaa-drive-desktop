@@ -1086,8 +1086,7 @@ export default function App() {
             <section className={glassPanel}>
               <h2 className="font-semibold">Pembaruhan</h2>
               <p className={`mt-1 ${subText}`}>
-                Versi terpasang: v{appVersion || "…"} · sumber pembaruhan: GitHub Releases
-                repo ini (tag v*), bukan branch main.
+                Versi terpasang: v{appVersion || "…"}
               </p>
               <button
                 type="button"
