@@ -129,7 +129,7 @@ fn download_op(path: &str, remote: &RemoteSnapshot, mark_conflict: bool) -> Oper
 
 /// Cap waktu dari ISO server (`2026-12-31T10:00:00.000Z` → `2026-12-31 10-00`),
 /// divalidasi digit per posisi; `None` bila bentuknya tak dikenal.
-fn conflict_stamp_from_iso(updated: &str) -> Option<String> {
+pub(crate) fn conflict_stamp_from_iso(updated: &str) -> Option<String> {
     let bytes = updated.as_bytes();
     if bytes.len() < 16
         || bytes[4] != b'-'
@@ -157,7 +157,7 @@ fn conflict_stamp_from_iso(updated: &str) -> Option<String> {
 
 /// Cap waktu UTC dari epoch detik (algoritma civil-from-days Hinnant),
 /// untuk salinan konflik bila `updatedAt` server tak terbaca.
-fn conflict_stamp_from_epoch(secs: i64) -> String {
+pub(crate) fn conflict_stamp_from_epoch(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let secs_of_day = secs.rem_euclid(86_400);
     let z = days + 719_468;

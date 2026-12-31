@@ -99,7 +99,7 @@ pub struct MobileLogin {
 }
 
 /// Metadata satu file dari listing server.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct RemoteFile {
     /// ID file di server.
     pub id: String,
@@ -196,6 +196,46 @@ pub struct RemoteTree {
     pub files: Vec<RemoteFile>,
     /// Semua folder di pohon (semua kedalaman; folder kosong tetap ada).
     pub folders: Vec<RemoteFolder>,
+}
+
+/// Satu versi lama file dari `GET /api/files/{id}/versions`.
+/// `fileSize` di server tetap string (BigInt) — parse sama seperti file.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct FileVersion {
+    /// ID versi.
+    pub id: String,
+    /// ID file pemilik.
+    #[serde(rename = "fileId", default)]
+    pub file_id: Option<String>,
+    /// Path penyimpanan server (tidak ditampilkan ke pengguna).
+    #[serde(default)]
+    pub file_path: Option<String>,
+    /// Lokasi storage server (tidak ditampilkan ke pengguna).
+    #[serde(rename = "storageLocation", default)]
+    pub storage_location: Option<String>,
+    /// Ukuran byte versi ini.
+    #[serde(rename = "fileSize", default, deserialize_with = "de_i64_lenient")]
+    pub file_size: i64,
+    /// MIME type versi ini.
+    #[serde(rename = "mimeType", default)]
+    pub mime_type: Option<String>,
+    /// Waktu versi dibuat (ISO dari server) — kunci nama salinan lokal.
+    #[serde(rename = "createdAt", default)]
+    pub created_at: Option<String>,
+}
+
+/// Respons daftar versi: file saat ini + semua versi lama (terbaru dulu).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct FileVersionsResponse {
+    /// File saat ini (metadata penuh ala listing).
+    pub current: RemoteFile,
+    /// Versi-versi lama, terbaru dulu.
+    #[serde(default)]
+    pub versions: Vec<FileVersion>,
+    /// Apakah pengguna pemilik (boleh menghapus versi) — UI saat ini
+    /// menampilkan info saja; penghapusan versi belum diekspos.
+    #[serde(rename = "canDeleteVersions", default)]
+    pub can_delete_versions: bool,
 }
 
 /// Hasil `POST /api/files/bulk-move`.
@@ -702,6 +742,92 @@ impl ServerClient {
             .map_err(|e| ClientError::Malformed(format!("bentuk data file upload: {e}")))
     }
 
+    /// Daftar versi satu file: `GET /api/files/{id}/versions`.
+    pub async fn list_versions(&self, file_id: &str) -> Result<FileVersionsResponse, ClientError> {
+        let data = self
+            .get_data(&format!("/api/files/{file_id}/versions"))
+            .await?;
+        serde_json::from_value(data)
+            .map_err(|e| ClientError::Malformed(format!("bentuk data daftar versi: {e}")))
+    }
+
+    /// Pulihkan satu versi menjadi isi file saat ini di server:
+    /// `POST /api/files/{id}/versions/{versionId}/restore`
+    /// (server juga menerima path tanpa `/restore` — komentar di server).
+    /// Byte lama menjadi versi baru, jadi restore bisa dibatalkan
+    /// dengan cara yang sama. Mengembalikan file terbaru dari server.
+    pub async fn restore_version(
+        &self,
+        file_id: &str,
+        version_id: &str,
+    ) -> Result<RemoteFile, ClientError> {
+        let resp = self
+            .http
+            .post(self.url(&format!(
+                "/api/files/{file_id}/versions/{version_id}/restore"
+            )))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        let data = parse_envelope(resp).await?;
+        let file = data
+            .get("file")
+            .cloned()
+            .ok_or_else(|| ClientError::Malformed("data restore versi tanpa field file".into()))?;
+        serde_json::from_value(file)
+            .map_err(|e| ClientError::Malformed(format!("bentuk data file hasil restore: {e}")))
+    }
+
+    /// Unduh byte satu versi lama ke file lokal `dest`:
+    /// `GET /api/files/{id}/versions/{versionId}/download` streaming.
+    /// Tidak mengubah apa pun di server maupun file asli di folder sinkron.
+    pub async fn download_version_to_file(
+        &self,
+        file_id: &str,
+        version_id: &str,
+        dest: &Path,
+    ) -> Result<u64, ClientError> {
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+        }
+        let resp = self
+            .http
+            .get(self.url(&format!(
+                "/api/files/{file_id}/versions/{version_id}/download"
+            )))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(ClientError::Unauthorized(extract_error_message(&body)));
+        }
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(ClientError::Api {
+                status: status.as_u16(),
+                message: extract_error_message(&body),
+            });
+        }
+        let mut resp = resp;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(dest)
+            .await?;
+        let mut written: u64 = 0;
+        while let Some(chunk) = resp.chunk().await? {
+            file.write_all(&chunk).await?;
+            written += chunk.len() as u64;
+        }
+        file.flush().await?;
+        Ok(written)
+    }
+
     /// Download `GET /api/files/{id}/raw` streaming ke file `dest`.
     ///
     /// `resume_from > 0` meminta `Range: bytes=<n>-` (server mendukung):
@@ -996,6 +1122,41 @@ mod tests {
             ServerClient::new("bukan url sama sekali", "ravaa_x"),
             Err(ClientError::InvalidConfig(_))
         ));
+    }
+
+    #[test]
+    fn parse_daftar_versi_dari_server() {
+        // Bentuk persis respons server: current ringkas (fileSize string)
+        // + versions (fileSize string, createdAt ISO).
+        let value = serde_json::json!({
+            "current": {
+                "id": "f1", "name": "sejarah.txt", "fileSize": "20",
+                "mimeType": "text/plain", "updatedAt": "2026-12-31T10:00:00.000Z",
+                "ownerId": "u1"
+            },
+            "versions": [
+                {
+                    "id": "v2", "fileId": "f1", "filePath": "u1_abcd.txt",
+                    "storageLocation": null, "fileSize": "8",
+                    "mimeType": "text/plain", "createdAt": "2026-12-30T09:00:00.000Z"
+                },
+                {
+                    "id": "v1", "fileId": "f1", "filePath": "u1_efgh.txt",
+                    "storageLocation": null, "fileSize": "5",
+                    "mimeType": "text/plain", "createdAt": "2026-12-29T09:00:00.000Z"
+                }
+            ],
+            "canDeleteVersions": true
+        });
+        let resp: FileVersionsResponse = serde_json::from_value(value).expect("parse versi");
+        assert_eq!(resp.current.file_size, 20);
+        assert_eq!(resp.versions.len(), 2);
+        assert_eq!(resp.versions[0].file_size, 8);
+        assert_eq!(
+            resp.versions[0].created_at.as_deref(),
+            Some("2026-12-30T09:00:00.000Z")
+        );
+        assert!(resp.can_delete_versions);
     }
 
     #[test]

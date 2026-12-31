@@ -1,6 +1,6 @@
 [package]
 name = "ravaa-drive-desktop-tauri"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Ravaa Drive Desktop — shell UI Tauri tipis di atas library engine"
 license = "MIT"

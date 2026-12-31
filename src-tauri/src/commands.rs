@@ -7,7 +7,7 @@
 //! Tidak ada perintah yang mengembalikan token ke frontend.
 
 use ravaa_drive_desktop::autostart;
-use ravaa_drive_desktop::client::UserInfo;
+use ravaa_drive_desktop::client::{FileVersionsResponse, UserInfo};
 use ravaa_drive_desktop::engine::service::{ConflictChoice, ServiceStatus, SyncService};
 use ravaa_drive_desktop::engine::sync::{QueueExecutionReport, SyncReport};
 use ravaa_drive_desktop::token_store;
@@ -149,6 +149,43 @@ pub async fn login(
 #[tauri::command]
 pub fn pin_to_sidebar(state: tauri::State<'_, Arc<SyncService>>) -> Result<bool, String> {
     state.pin_sync_root_to_sidebar().map_err(|e| e.to_string())
+}
+
+/// Daftar versi server untuk satu berkas tersinkron (tab Riwayat).
+#[tauri::command]
+pub async fn get_file_versions(
+    state: tauri::State<'_, Arc<SyncService>>,
+    path: String,
+) -> Result<FileVersionsResponse, String> {
+    state.list_versions(&path).await.map_err(|e| e.to_string())
+}
+
+/// Pulihkan versi lama: server menukar isinya, lalu unduhan antrean
+/// mengambilnya ke lokal. Mengembalikan laporan eksekusi antrean.
+#[tauri::command]
+pub async fn restore_file_version(
+    state: tauri::State<'_, Arc<SyncService>>,
+    path: String,
+    version_id: String,
+) -> Result<QueueExecutionReport, String> {
+    state
+        .restore_version(&path, &version_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Unduh satu versi lama sebagai salinan lokal `(versi <tanggal>)`;
+/// mengembalikan path relatif salinannya.
+#[tauri::command]
+pub async fn download_file_version(
+    state: tauri::State<'_, Arc<SyncService>>,
+    path: String,
+    version_id: String,
+) -> Result<String, String> {
+    state
+        .download_version_copy(&path, &version_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Jeda/lanjutkan sinkronisasi manual.

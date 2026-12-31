@@ -13,9 +13,9 @@
 mod commands;
 
 use commands::{
-    get_autostart, get_me, get_public_config, get_selective_roots, get_status, login,
-    open_sync_root, pin_to_sidebar, resolve_conflict, save_settings, set_autostart, set_paused,
-    set_selective_roots, sync_now,
+    download_file_version, get_autostart, get_file_versions, get_me, get_public_config,
+    get_selective_roots, get_status, login, open_sync_root, pin_to_sidebar, resolve_conflict,
+    restore_file_version, save_settings, set_autostart, set_paused, set_selective_roots, sync_now,
 };
 use ravaa_drive_desktop::config::{default_state_db_path, expand_home, DevConfig, TokenSource};
 use ravaa_drive_desktop::engine::service::SyncService;
@@ -136,6 +136,9 @@ pub fn run() {
             set_selective_roots,
             login,
             pin_to_sidebar,
+            get_file_versions,
+            restore_file_version,
+            download_file_version,
             get_me,
             sync_now,
             resolve_conflict,

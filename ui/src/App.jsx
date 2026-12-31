@@ -29,6 +29,26 @@ function formatRetry(epochSecs) {
   return new Date(epochSecs * 1000).toLocaleString("id-ID");
 }
 
+function formatBytes(n) {
+  if (n == null) return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function formatSyncTime(epochSecs) {
   if (!epochSecs) return null;
   return new Date(epochSecs * 1000).toLocaleString("id-ID", {
@@ -162,6 +182,7 @@ function PasswordInput({
 const NAV = [
   { id: "status", label: "Status" },
   { id: "konflik", label: "Konflik" },
+  { id: "riwayat", label: "Riwayat" },
   { id: "pengaturan", label: "Pengaturan" },
 ];
 
@@ -177,6 +198,10 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState({ serverUrl: "", syncRoot: "", token: "" });
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+  const [searchQuery, setSearchQuery] = useState("");
+  const [versionsTarget, setVersionsTarget] = useState("");
+  const [versionsData, setVersionsData] = useState(null);
+  const [restoreBusyId, setRestoreBusyId] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [theme, setTheme] = useState(() => {
@@ -249,7 +274,7 @@ export default function App() {
   useEffect(() => {
     getVersion()
       .then(setAppVersion)
-      .catch(() => setAppVersion("0.1.4"));
+      .catch(() => setAppVersion("0.1.5"));
   }, []);
 
   // Catatan hasil cek pembaruhan di sebelah tombol hilang sendiri.
@@ -568,6 +593,71 @@ export default function App() {
     }
   }
 
+  async function handleLoadVersions(path) {
+    setVersionsTarget(path);
+    setVersionsData(null);
+    setBusy("versions");
+    setNotice(null);
+    try {
+      setVersionsData(await invoke("get_file_versions", { path }));
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+      setVersionsTarget("");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleRestoreVersion(versionId) {
+    if (!versionsTarget) return;
+    setRestoreBusyId(versionId);
+    setNotice(null);
+    try {
+      const report = await invoke("restore_file_version", {
+        path: versionsTarget,
+        versionId,
+      });
+      if (report.failures?.length) {
+        setNotice({
+          type: "error",
+          text: `Pemulihan belum tuntas: ${report.failures.length} operasi gagal dan tetap di antrean (akan dicoba lagi otomatis).`,
+        });
+      } else {
+        setNotice({
+          type: "ok",
+          text: "Versi dipulihkan — isi file lokal sudah diganti ke versi tersebut.",
+        });
+      }
+      await handleLoadVersions(versionsTarget);
+      loadAll();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setRestoreBusyId("");
+    }
+  }
+
+  async function handleDownloadVersion(versionId) {
+    if (!versionsTarget) return;
+    setBusy("download-version");
+    setNotice(null);
+    try {
+      const dest = await invoke("download_file_version", {
+        path: versionsTarget,
+        versionId,
+      });
+      setNotice({
+        type: "ok",
+        text: `Salinan versi tersimpan sebagai ${dest}`,
+      });
+      loadAll();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function handleOpenFolder() {
     try {
       await invoke("open_sync_root");
@@ -579,6 +669,10 @@ export default function App() {
   const paused = status?.paused ?? false;
   const queue = status?.queue ?? [];
   const conflicts = status?.conflicts ?? [];
+  const syncedFiles = status?.files ?? [];
+  const visibleFiles = syncedFiles.filter((f) =>
+    f.path.toLowerCase().includes(searchQuery.trim().toLowerCase())
+  );
   const connected = !!me;
   const connDot = connected
     ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]"
@@ -663,8 +757,8 @@ export default function App() {
       </aside>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
-      <div className="flex-1">
-      <main className="mx-auto w-full max-w-3xl space-y-4 p-5">
+      <div className="flex-1 min-w-0">
+      <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-5">
         {notice && (
           <div
             className={`flex items-start justify-between gap-3 ${
@@ -921,6 +1015,124 @@ export default function App() {
                     </div>
                   </div>
                 ))}
+              </section>
+            )}
+          </>
+        )}
+
+        {view === "riwayat" && (
+          <>
+            <header>
+              <h1 className="text-2xl font-bold tracking-tight">Riwayat versi</h1>
+              <p className="mt-1 text-sm text-zinc-300">
+                Versi lama berkasmu di server — pulihkan isinya ke folder sinkron, atau
+                unduh sebagai salinan. Pemulihan membuat versi baru dari isi saat ini,
+                jadi selalu bisa dibatalkan.
+              </p>
+            </header>
+
+            <section className={glassPanel}>
+              <input
+                className={inputCls}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari berkas tersinkron…"
+                aria-label="Cari berkas tersinkron"
+              />
+              {syncedFiles.length === 0 ? (
+                <p className={`mt-3 text-sm ${subText}`}>
+                  Belum ada berkas tersinkron.
+                </p>
+              ) : visibleFiles.length === 0 ? (
+                <p className={`mt-3 text-sm ${subText}`}>
+                  Tidak ada berkas yang cocok dengan pencarian.
+                </p>
+              ) : (
+                <ul className="mt-3 max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                  {visibleFiles.map((f) => (
+                    <li
+                      key={f.path}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm">{f.path}</span>
+                        <span className={`block ${subText}`}>
+                          {formatBytes(f.size)}
+                          {f.updated_at_remote
+                            ? ` · diubah ${formatDateTime(f.updated_at_remote)}`
+                            : ""}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className={btnGlass}
+                        onClick={() => handleLoadVersions(f.path)}
+                        disabled={!!busy || !!restoreBusyId}
+                      >
+                        {versionsTarget === f.path && busy === "versions"
+                          ? "Memuat…"
+                          : "Riwayat"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {versionsTarget && versionsData && (
+              <section className={glassPanel}>
+                <h2 className="font-semibold break-all">Riwayat — {versionsTarget}</h2>
+                <p className={`mt-1 ${subText}`}>
+                  Saat ini: {formatBytes(versionsData.current.file_size)}
+                  {versionsData.current.updated_at
+                    ? ` · diubah ${formatDateTime(versionsData.current.updated_at)}`
+                    : ""}
+                </p>
+                {versionsData.versions.length === 0 ? (
+                  <p className={`mt-2 text-sm ${subText}`}>
+                    Belum ada versi lama — versi baru tersimpan di sini setiap berkas
+                    diunggah menimpa (server menyimpan maks. 10 versi).
+                  </p>
+                ) : (
+                  <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
+                    {versionsData.versions.map((v) => (
+                      <li
+                        key={v.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 backdrop-blur-md"
+                      >
+                        <span>
+                          <span className="block text-sm font-medium">
+                            {formatDateTime(v.created_at)}
+                          </span>
+                          <span className={`block ${subText}`}>
+                            {formatBytes(v.file_size)}
+                            {v.mime_type ? ` · ${v.mime_type}` : ""}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 gap-2">
+                          <button
+                            type="button"
+                            className={btnGlass}
+                            onClick={() => handleRestoreVersion(v.id)}
+                            disabled={!!busy || !!restoreBusyId}
+                          >
+                            {restoreBusyId === v.id ? "Memulihkan…" : "Pulihkan"}
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGlass}
+                            onClick={() => handleDownloadVersion(v.id)}
+                            disabled={!!busy || !!restoreBusyId}
+                          >
+                            {busy === "download-version"
+                              ? "Mengunduh…"
+                              : "Unduh salinan"}
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             )}
           </>

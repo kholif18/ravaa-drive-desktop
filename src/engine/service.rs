@@ -12,7 +12,7 @@
 //! Batas keras tetap sama: watcher/UI tidak menyentuh jaringan langsung;
 //! semua lewat antrean persisten di state DB.
 
-use crate::client::{ClientError, ServerClient, UserInfo};
+use crate::client::{ClientError, FileVersionsResponse, ServerClient, UserInfo};
 use crate::config::{DevConfig, TokenSource};
 use crate::engine::queue::Operation;
 use crate::engine::scan::{
@@ -136,6 +136,17 @@ pub struct ConflictStatus {
     pub copy_path: Option<String>,
 }
 
+/// Satu berkas tersinkron untuk browser Riwayat di UI.
+#[derive(Debug, Clone, Serialize)]
+pub struct SyncedFileItem {
+    /// Path relatif sinkron.
+    pub path: String,
+    /// Ukuran byte terakhir tersinkron.
+    pub size: Option<i64>,
+    /// `updatedAt` server terakhir tersinkron.
+    pub updated_at_remote: Option<String>,
+}
+
 /// Status lengkap untuk jendela utama UI — tanpa token apa pun.
 #[derive(Debug, Clone, Serialize)]
 pub struct ServiceStatus {
@@ -170,6 +181,8 @@ pub struct ServiceStatus {
     pub queue: Vec<QueueStatusItem>,
     /// Aktivitas sync terakhir selesai (terbaru dulu) untuk panel UI.
     pub recent_activity: Vec<crate::state::ActivityRecord>,
+    /// Berkas tersinkron (untuk browser Riwayat versi di UI).
+    pub files: Vec<SyncedFileItem>,
 }
 
 /// Service engine yang dipegang UI/Tauri sebagai managed state.
@@ -351,6 +364,15 @@ impl SyncService {
             .get_meta("last_sync_at")?
             .and_then(|s| s.trim().parse::<i64>().ok());
         let recent_activity = db.list_activity(20)?;
+        let files = entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::File)
+            .map(|e| SyncedFileItem {
+                path: e.path.clone(),
+                size: e.size,
+                updated_at_remote: e.updated_at_remote.clone(),
+            })
+            .collect::<Vec<_>>();
         let queue = db
             .list_queue()?
             .into_iter()
@@ -382,6 +404,7 @@ impl SyncService {
             selective_roots: selective,
             queue,
             recent_activity,
+            files,
         })
     }
 
@@ -572,6 +595,177 @@ impl SyncService {
         Ok(execute_due_queue(&client, &self.state, &root).await?)
     }
 
+    /// ID server + URL untuk satu path berkas tercatat; menolak path
+    /// yang bukan berkas tersinkron atau sedang konflik (konflik harus
+    /// diselesaikan dulu lewat jalur resolusi).
+    fn server_file_for_path(&self, path: &str) -> Result<(String, String), ServiceError> {
+        let entry = self.state.get_entry(path)?.ok_or_else(|| {
+            ServiceError::Message(format!("tidak ada entri tercatat untuk {path}"))
+        })?;
+        if entry.kind != EntryKind::File {
+            return Err(ServiceError::Message(format!("{path} bukan berkas")));
+        }
+        if entry.state == EntryState::Conflict {
+            return Err(ServiceError::Message(format!(
+                "{path} sedang konflik — selesaikan dulu lewat tab Konflik"
+            )));
+        }
+        let server_id = entry.server_id.ok_or_else(|| {
+            ServiceError::Message(format!("{path} belum terkonfirmasi di server"))
+        })?;
+        Ok((server_id, self.config_snapshot().server_url))
+    }
+
+    /// Daftar versi server untuk satu berkas tersinkron (tab Riwayat).
+    pub async fn list_versions(&self, path: &str) -> Result<FileVersionsResponse, ServiceError> {
+        let (server_id, server_url) = self.server_file_for_path(path)?;
+        let client = self.require_client()?;
+        client
+            .list_versions(&server_id)
+            .await
+            .map_err(|e| map_client_error(e, &server_url))
+    }
+
+    /// Pulihkan versi lama menjadi isi file saat ini: server menukar
+    /// byte-nya (isi sekarang menjadi versi baru, jadi tetap bisa
+    /// dibatalkan), lalu antrean download mengambilnya ke lokal —
+    /// file lokal langsung menjadi versi tersebut sesudah operasi ini.
+    pub async fn restore_version(
+        &self,
+        path: &str,
+        version_id: &str,
+    ) -> Result<QueueExecutionReport, ServiceError> {
+        if self.is_paused() {
+            return Err(ServiceError::Message(
+                "sinkronisasi sedang dijeda — lanjutkan dulu untuk memulihkan versi".to_string(),
+            ));
+        }
+        let (server_id, server_url) = self.server_file_for_path(path)?;
+        let client = self.require_client()?;
+        let root = self.config_snapshot().sync_root;
+        let updated = client
+            .restore_version(&server_id, version_id)
+            .await
+            .map_err(|e| map_client_error(e, &server_url))?;
+        let op = Operation::Download {
+            path: path.to_string(),
+            server_id: server_id.clone(),
+            expected_size: Some(updated.file_size),
+            expected_hash: updated.content_hash.clone(),
+            updated_at_remote: updated.updated_at.clone(),
+            mark_conflict: false,
+        };
+        let payload = serde_json::to_string(&op)
+            .map_err(|e| ServiceError::Message(format!("serialisasi unduhan gagal: {e}")))?;
+        let already_queued = self
+            .state
+            .list_queue()?
+            .iter()
+            .any(|r| r.payload_json == payload);
+        if !already_queued {
+            self.state
+                .enqueue(op.kind_name(), &payload, epoch_now_secs())?;
+        }
+        Ok(execute_due_queue(&client, &self.state, &root).await?)
+    }
+
+    /// Unduh satu versi lama sebagai salinan lokal
+    /// `nama (versi <tanggal>).ext` di folder yang sama — tanpa
+    /// mengubah file asli maupun isi server. Salinan dicatat
+    /// sebagai entri konflik tanpa server (state `Conflict`,
+    /// `server_id` None) sehingga dibekukan oleh diff: tidak
+    /// ter-upload otomatis di siklus berikutnya, hanya untuk
+    /// ditengok lokal (menghapusnya manual membersihkannya).
+    /// Mengembalikan path relatif salinannya.
+    pub async fn download_version_copy(
+        &self,
+        path: &str,
+        version_id: &str,
+    ) -> Result<String, ServiceError> {
+        let (server_id, server_url) = self.server_file_for_path(path)?;
+        let client = self.require_client()?;
+        let root = self.config_snapshot().sync_root;
+        let versions = client
+            .list_versions(&server_id)
+            .await
+            .map_err(|e| map_client_error(e, &server_url))?;
+        let version = versions
+            .versions
+            .iter()
+            .find(|v| v.id == version_id)
+            .ok_or_else(|| {
+                ServiceError::Message(format!(
+                    "versi {version_id} tidak ditemukan di server untuk {path}"
+                ))
+            })?;
+        let stamp = version
+            .created_at
+            .as_deref()
+            .and_then(crate::engine::diff::conflict_stamp_from_iso)
+            .unwrap_or_else(|| crate::engine::diff::conflict_stamp_from_epoch(epoch_now_secs()));
+        let (parent, leaf) = match path.rsplit_once('/') {
+            Some((parent, leaf)) => (Some(parent.to_string()), leaf.to_string()),
+            None => (None, path.to_string()),
+        };
+        let (stem, ext) = match leaf.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+                (stem.to_string(), Some(ext.to_string()))
+            }
+            _ => (leaf.clone(), None),
+        };
+        let make_name = |n: u32| {
+            let labeled = if n <= 1 {
+                format!("{stem} (versi {stamp})")
+            } else {
+                format!("{stem} (versi {stamp} {n})")
+            };
+            let name = match &ext {
+                Some(ext) => format!("{labeled}.{ext}"),
+                None => labeled,
+            };
+            match &parent {
+                Some(parent) => format!("{parent}/{name}"),
+                None => name,
+            }
+        };
+        let mut candidate = make_name(1);
+        let mut n = 2_u32;
+        while root.join(&candidate).exists() {
+            candidate = make_name(n);
+            n += 1;
+        }
+        let dest = root.join(&candidate);
+        client
+            .download_version_to_file(&server_id, version_id, &dest)
+            .await
+            .map_err(|e| map_client_error(e, &server_url))?;
+        let dest_meta = std::fs::metadata(&dest)
+            .map_err(|e| ServiceError::Message(format!("metadata salinan gagal: {e}")))?;
+        let dest_hash = crate::engine::scan::hash_file_sha256(&dest)
+            .await
+            .map_err(|e| ServiceError::Message(format!("hash salinan gagal: {e}")))?;
+        self.state.upsert_entry(&Entry {
+            path: candidate.clone(),
+            server_id: None,
+            kind: EntryKind::File,
+            content_hash: Some(dest_hash),
+            size: i64::try_from(dest_meta.len()).ok(),
+            mtime_local: dest_meta
+                .modified()
+                .ok()
+                .map(crate::engine::scan::epoch_millis),
+            updated_at_remote: None,
+            state: EntryState::Conflict,
+        })?;
+        let _ = self.state.log_activity(
+            "download_version",
+            path,
+            &format!("unduh salinan versi ke {candidate}"),
+            epoch_now_secs(),
+        );
+        Ok(candidate)
+    }
+
     /// Jalankan satu siklus sync penuh sekarang.
     ///
     /// Menolak bila sedang dijeda — pemanggil menampilkan pesan jeda,
@@ -722,6 +916,21 @@ mod tests {
         let other = dir.path().join("pilihan-baru");
         service.set_sync_root(other.clone());
         assert!(other.is_dir(), "folder pilihan baru juga dibuat otomatis");
+    }
+
+    #[tokio::test]
+    async fn versi_ditolak_untuk_entri_konflik() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        let mut entry = Entry::new_file("konflik.txt");
+        entry.server_id = Some("f1".into());
+        entry.state = EntryState::Conflict;
+        service.state.upsert_entry(&entry).expect("upsert konflik");
+        let err = service
+            .list_versions("konflik.txt")
+            .await
+            .expect_err("konflik harus ditolak untuk riwayat");
+        assert!(err.to_string().contains("sedang konflik"), "{err}");
     }
 
     #[tokio::test]

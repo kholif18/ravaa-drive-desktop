@@ -161,6 +161,7 @@ impl Fixture {
     }
 
     /// Client terotentikasi token fixture (hasil mobile-login).
+    #[allow(dead_code)] // tak dipakai semua target test (m6 memakai token service)
     pub fn client(&self) -> &ServerClient {
         &self.client
     }
