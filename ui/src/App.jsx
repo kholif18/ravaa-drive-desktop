@@ -245,6 +245,7 @@ export default function App() {
         serverUrl: form.serverUrl.trim(),
         email: loginForm.email.trim(),
         password: loginForm.password,
+        syncRoot: form.syncRoot.trim(),
       });
       setLoginForm({ email: "", password: "" });
       setNotice({
@@ -847,8 +848,9 @@ export default function App() {
                     </button>
                   </div>
                   <p className={`mt-1 ${subText}`}>
-                    Default: {pubConfig?.default_sync_root ?? "…"} — tampil di sidebar file
-                    manager setelah disematkan.
+                    Default: {pubConfig?.default_sync_root ?? "…"} — dibuat otomatis oleh
+                    aplikasi bila belum ada, dan tampil di sidebar file manager setelah
+                    disematkan. Sesudah masuk, isi folder langsung disinkronkan dari server.
                   </p>
                 </div>
                 <label className="flex items-center gap-2 text-sm text-slate-200">

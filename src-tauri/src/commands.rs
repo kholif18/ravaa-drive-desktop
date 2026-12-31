@@ -107,19 +107,41 @@ pub fn set_selective_roots(
     state.set_selective_roots(roots).map_err(|e| e.to_string())
 }
 
+/// Setelah login/simpan kredensial berhasil, jalankan sync pertama
+/// di latar belakang bila token sudah ada — folder langsung terisi
+/// dari server tanpa pengguna harus menekan Sync now secara manual.
+fn spawn_initial_sync(state: &Arc<SyncService>) {
+    if state.config_snapshot().token.trim().is_empty() {
+        return;
+    }
+    let service = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = service.sync_now().await;
+    });
+}
+
 /// Login email+password: server membuat token perangkat baru, disimpan
 /// ke keyring OS, langsung berlaku. Password hanya transit di memori.
+/// `sync_root` dari form diterapkan dulu (folder dibuat otomatis),
+/// lalu sync pertama berjalan di latar belakang sesudah sukses.
 #[tauri::command]
 pub async fn login(
     state: tauri::State<'_, Arc<SyncService>>,
     server_url: String,
     email: String,
     password: String,
+    sync_root: String,
 ) -> Result<UserInfo, String> {
-    state
+    let root = sync_root.trim();
+    if !root.is_empty() {
+        state.set_sync_root(PathBuf::from(root));
+    }
+    let user = state
         .login_and_store(&server_url, &email, &password)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    spawn_initial_sync(state.inner());
+    Ok(user)
 }
 
 /// Sematkan folder sinkron ke sidebar file manager OS (Linux: bookmark
@@ -167,8 +189,18 @@ pub fn save_settings(
         .map_err(|e| e.to_string())?;
     let root = sync_root.trim();
     if !root.is_empty() {
-        state.set_sync_root(PathBuf::from(root));
+        let root_path = PathBuf::from(root);
+        std::fs::create_dir_all(&root_path).map_err(|e| {
+            format!(
+                "Tidak bisa membuat folder sinkron {}: {e}",
+                root_path.display()
+            )
+        })?;
+        state.set_sync_root(root_path);
     }
+    // Token sudah ada (baru disimpan / keyring): isi folder dari
+    // server langsung di latar belakang, seperti selesai login.
+    spawn_initial_sync(state.inner());
     Ok(public_config(&state))
 }
 
@@ -191,6 +223,8 @@ pub fn set_autostart(enabled: bool) -> Result<bool, String> {
 #[tauri::command]
 pub fn open_sync_root(state: tauri::State<'_, Arc<SyncService>>) -> Result<(), String> {
     let root = state.config_snapshot().sync_root;
+    std::fs::create_dir_all(&root)
+        .map_err(|e| format!("Tidak bisa membuat folder sinkron {}: {e}", root.display()))?;
     let mut cmd = if cfg!(target_os = "windows") {
         let mut c = std::process::Command::new("explorer");
         c.arg(&root);

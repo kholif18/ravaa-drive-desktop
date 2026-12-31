@@ -186,6 +186,15 @@ impl SyncService {
             )
         };
         let state = StateDb::open(&config.state_db_path)?;
+        // Folder sinkron dibuat otomatis di awal — pengguna tidak
+        // boleh menabrak "folder does not exist" hanya karena
+        // aplikasi belum pernah menjalankan siklus sync.
+        std::fs::create_dir_all(&config.sync_root).map_err(|e| {
+            ServiceError::Message(format!(
+                "Tidak bisa membuat folder sinkron {}: {e}",
+                config.sync_root.display()
+            ))
+        })?;
         Ok(Self {
             config: RwLock::new(config),
             client: RwLock::new(client),
@@ -289,6 +298,9 @@ impl SyncService {
     /// jalan seharusnya membiarkan siklus berikutnya mendamaikan isinya
     /// lewat diff (file yang sama di tempat baru terbaca sebagai baru).
     pub fn set_sync_root(&self, root: PathBuf) {
+        // Folder pilihan dibuat otomatis (best-effort di sini; jalur
+        // simpan/buka-folder di UI melaporkan kegagalannya secara eksplisit).
+        let _ = std::fs::create_dir_all(&root);
         self.config.write().expect("config lock beracun").sync_root = root.clone();
         // Best-effort: ingat folder pilihan agar restart aplikasi
         // kembali ke folder yang sama (kegagalan tulis tidak fatal).
@@ -646,6 +658,23 @@ mod tests {
         let cleared = service.set_selective_roots(vec![]).expect("clear");
         assert_eq!(cleared, None);
         assert_eq!(service.selective_roots().expect("get sesudah clear"), None);
+    }
+
+    #[tokio::test]
+    async fn service_membuat_folder_sinkron_otomatis() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut config = test_config(dir.path());
+        config.sync_root = dir.path().join("belum").join("ada");
+        assert!(!config.sync_root.exists());
+        let service = SyncService::new(config).expect("service baru");
+        assert!(
+            dir.path().join("belum/ada").is_dir(),
+            "folder sinkron harus dibuat otomatis saat service dibuat"
+        );
+
+        let other = dir.path().join("pilihan-baru");
+        service.set_sync_root(other.clone());
+        assert!(other.is_dir(), "folder pilihan baru juga dibuat otomatis");
     }
 
     #[tokio::test]
