@@ -26,7 +26,7 @@ const subText = "text-xs muted-text";
 
 function formatRetry(epochSecs) {
   if (epochSecs == null) return "segera";
-  return new Date(epochSecs * 1000).toLocaleString("id-ID");
+  return new Date(epochSecs * 1000).toLocaleString("en-US");
 }
 
 function formatBytes(n) {
@@ -42,7 +42,7 @@ function formatDateTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("id-ID", {
+  return d.toLocaleString("en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -52,19 +52,19 @@ function formatDateTime(iso) {
 }
 
 function permLabel(p) {
-  if (p === "edit") return "Bisa diedit";
-  if (p === "view") return "Hanya lihat";
+  if (p === "edit") return "Can edit";
+  if (p === "view") return "View only";
   return p || "";
 }
 
 function sharedByLabel(share) {
   const b = share?.sharedBy;
-  return b?.fullName || b?.email || "pengguna lain";
+  return b?.fullName || b?.email || "another user";
 }
 
 function formatSyncTime(epochSecs) {
   if (!epochSecs) return null;
-  return new Date(epochSecs * 1000).toLocaleString("id-ID", {
+  return new Date(epochSecs * 1000).toLocaleString("en-US", {
     day: "2-digit",
     month: "short",
     hour: "2-digit",
@@ -182,8 +182,8 @@ function PasswordInput({
       <button
         type="button"
         onClick={onToggle}
-        aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
-        title={visible ? "Sembunyikan password" : "Tampilkan password"}
+        aria-label={visible ? "Hide password" : "Show password"}
+        title={visible ? "Hide password" : "Show password"}
         className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:bg-[var(--btn-bg-hover)] hover:text-[var(--fg)] active:bg-[var(--btn-bg-active)]"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
@@ -194,10 +194,10 @@ function PasswordInput({
 
 const NAV = [
   { id: "status", label: "Status" },
-  { id: "konflik", label: "Konflik" },
-  { id: "riwayat", label: "Riwayat" },
-  { id: "dibagikan", label: "Dibagikan" },
-  { id: "pengaturan", label: "Pengaturan" },
+  { id: "konflik", label: "Conflicts" },
+  { id: "riwayat", label: "History" },
+  { id: "dibagikan", label: "Shared with me" },
+  { id: "pengaturan", label: "Settings" },
 ];
 
 export default function App() {
@@ -258,7 +258,7 @@ export default function App() {
       }));
       setSelectiveText((s.selective_roots ?? []).join("\n"));
     } catch (e) {
-      setNotice({ type: "error", text: `Gagal membaca status: ${e}` });
+      setNotice({ type: "error", text: `Failed to read status: ${e}` });
     }
     try {
       setAutostart(await invoke("get_autostart"));
@@ -368,20 +368,20 @@ export default function App() {
     try {
       const report = await invoke("sync_now");
       const parts = [
-        `${report.completed} operasi tuntas`,
-        `${report.pending_queue} sisa antrean`,
+        `${report.completed} operations completed`,
+        `${report.pending_queue} remaining in queue`,
       ];
       if (report.failures?.length) {
         parts.push(
-          `${report.failures.length} gagal (tetap di antrean untuk retry otomatis)`
+          `${report.failures.length} failed (kept in queue for automatic retry)`
         );
       }
       if (report.conflicts?.length) {
         parts.push(
-          `${report.conflicts.length} konflik dipertahankan apa adanya (tidak ditimpa)`
+          `${report.conflicts.length} conflicts kept as-is (not overwritten)`
         );
       }
-      setNotice({ type: "ok", text: `Sinkronisasi selesai: ${parts.join(" · ")}.` });
+      setNotice({ type: "ok", text: `Sync complete: ${parts.join(" · ")}.` });
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
     } finally {
@@ -399,8 +399,8 @@ export default function App() {
       setNotice({
         type: "ok",
         text: status.paused
-          ? "Sinkronisasi dilanjutkan."
-          : "Sinkronisasi dijeda. Perubahan lokal tetap aman di disk dan antrean.",
+          ? "Sync resumed."
+          : "Sync paused. Local changes stay safe on disk and in the queue.",
       });
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -416,8 +416,8 @@ export default function App() {
     const user = await testConnection();
     setNotice(
       user
-        ? { type: "ok", text: `Terhubung sebagai ${user.email}.` }
-        : { type: "error", text: meError || "Koneksi/token belum bisa dipakai." }
+        ? { type: "ok", text: `Connected as ${user.email}.` }
+        : { type: "error", text: meError || "Connection/token isn't working yet." }
     );
     setBusy("");
   }
@@ -435,7 +435,7 @@ export default function App() {
       setLoginForm({ email: "", password: "" });
       setNotice({
         type: "ok",
-        text: `Masuk sebagai ${user.email} — token perangkat tersimpan di keyring OS.`,
+        text: `Signed in as ${user.email} — device token stored in the OS keyring.`,
       });
       await loadAll();
       await testConnection();
@@ -451,7 +451,7 @@ export default function App() {
       const selected = await open({
         directory: true,
         multiple: false,
-        title: "Pilih folder sinkron Ravaa Drive",
+        title: "Choose Ravaa Drive sync folder",
         defaultPath: form.syncRoot || undefined,
       });
       if (typeof selected === "string" && selected) {
@@ -469,8 +469,8 @@ export default function App() {
       setNotice({
         type: "ok",
         text: pinned
-          ? "Folder sinkron disematkan ke sidebar file manager."
-          : "Penyematan sidebar belum didukung di OS ini — folder default tetap mudah dicari dari profil pengguna.",
+          ? "Sync folder pinned to the file manager sidebar."
+          : "Pinning to the sidebar isn't supported on this OS — the default folder is still easy to find from your user profile.",
       });
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -493,7 +493,7 @@ export default function App() {
       setForm((prev) => ({ ...prev, token: "" }));
       setNotice({
         type: "ok",
-        text: "Pengaturan tersimpan. Token (bila diisi) hanya ada di keyring OS.",
+        text: "Settings saved. Token (if provided) is stored only in the OS keyring.",
       });
       await loadAll();
       await testConnection();
@@ -517,8 +517,8 @@ export default function App() {
       setNotice({
         type: "ok",
         text: stored
-          ? `Hanya folder berikut yang disinkronkan: ${stored.join(", ")}. Folder lain dibekukan apa adanya (tidak dihapus).`
-          : "Selective sync dicabut — semua folder disinkronkan lagi.",
+          ? `Only these folders are synced: ${stored.join(", ")}. Other folders are frozen as-is (not deleted).`
+          : "Selective sync cleared — all folders are synced again.",
       });
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -537,8 +537,8 @@ export default function App() {
       setNotice({
         type: "ok",
         text: enabled
-          ? "Autostart aktif — aplikasi menyala sendiri tiap login."
-          : "Autostart nonaktif.",
+          ? "Autostart enabled — the app starts automatically at each login."
+          : "Autostart disabled.",
       });
     } catch (err) {
       setNotice({ type: "error", text: String(err) });
@@ -556,10 +556,10 @@ export default function App() {
       if (report.failures?.length) {
         setNotice({
           type: "error",
-          text: `Resolusi ${path} belum tuntas: ${report.failures.length} operasi gagal dan tetap di antrean (akan dicoba lagi otomatis).`,
+          text: `Resolution of ${path} is incomplete: ${report.failures.length} operations failed and remain in the queue (will retry automatically).`,
         });
       } else {
-        setNotice({ type: "ok", text: `Konflik ${path} selesai dipilih.` });
+        setNotice({ type: "ok", text: `Conflict ${path} resolved.` });
       }
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -573,9 +573,9 @@ export default function App() {
   function updateErrorHint(e, verb) {
     const msg = String(e);
     const hint404 = msg.includes("404")
-      ? " — aset tidak ditemukan (404), rilis terbaru mungkin belum selesai terbit; coba lagi nanti"
+      ? " — asset not found (404), the latest release may not be published yet; try again later"
       : "";
-    return `Gagal ${verb} pembaruhan: ${msg}${hint404} (butuh koneksi internet; pembaruhan resmi hanya dari GitHub Release repo ini)`;
+    return `Failed while ${verb} the update: ${msg}${hint404} (requires an internet connection; official updates only come from this repo's GitHub Releases)`;
   }
 
   async function handleCheckUpdate() {
@@ -587,7 +587,7 @@ export default function App() {
       if (!update) {
         // Hasil "sudah terbaru" tampil di sebelah tombolnya sendiri
         // lalu hilang otomatis — bukan banner besar di atas.
-        setUpdateNote(`✓ Sudah versi terbaru (v${appVersion || "…"})`);
+        setUpdateNote(`✓ You're up to date (v${appVersion || "…"})`);
         return;
       }
       // Ada pembaruhan: tawarkan inline di sebelah tombol (tanpa
@@ -595,7 +595,7 @@ export default function App() {
       pendingUpdateRef.current = update;
       setPendingUpdateVersion(update.version);
     } catch (e) {
-      setNotice({ type: "error", text: updateErrorHint(e, "memeriksa") });
+      setNotice({ type: "error", text: updateErrorHint(e, "checking") });
     } finally {
       setBusy("");
     }
@@ -625,11 +625,11 @@ export default function App() {
           }
         }
       });
-      setNotice({ type: "ok", text: "Pembaruhan terpasang — memulai ulang aplikasi…" });
+      setNotice({ type: "ok", text: "Update installed — restarting app…" });
       clearPendingUpdate();
       await relaunch();
     } catch (e) {
-      setNotice({ type: "error", text: updateErrorHint(e, "memasang") });
+      setNotice({ type: "error", text: updateErrorHint(e, "installing") });
     } finally {
       setBusy("");
       setUpdateProgress(null);
@@ -663,12 +663,12 @@ export default function App() {
       if (report.failures?.length) {
         setNotice({
           type: "error",
-          text: `Pemulihan belum tuntas: ${report.failures.length} operasi gagal dan tetap di antrean (akan dicoba lagi otomatis).`,
+          text: `Restore is incomplete: ${report.failures.length} operations failed and remain in the queue (will retry automatically).`,
         });
       } else {
         setNotice({
           type: "ok",
-          text: "Versi dipulihkan — isi file lokal sudah diganti ke versi tersebut.",
+          text: "Version restored — local file content replaced with that version.",
         });
       }
       await handleLoadVersions(versionsTarget);
@@ -691,7 +691,7 @@ export default function App() {
       });
       setNotice({
         type: "ok",
-        text: `Salinan versi tersimpan sebagai ${dest}`,
+        text: `Version copy saved as ${dest}`,
       });
       loadAll();
     } catch (e) {
@@ -743,7 +743,7 @@ export default function App() {
         fileId: file.id,
         filename: file.name,
       });
-      setNotice({ type: "ok", text: `Salinan tersimpan di ${dest}` });
+      setNotice({ type: "ok", text: `Copy saved to ${dest}` });
       loadAll();
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -760,7 +760,7 @@ export default function App() {
         folderId: folder.id,
         name: folder.name,
       });
-      setNotice({ type: "ok", text: `Folder terunduh ke ${dest}` });
+      setNotice({ type: "ok", text: `Folder downloaded to ${dest}` });
       loadAll();
     } catch (e) {
       setNotice({ type: "error", text: String(e) });
@@ -845,25 +845,25 @@ export default function App() {
         <div className="glass-panel mt-auto rounded-2xl p-3.5">
           <div className="flex items-center gap-2 text-sm font-medium">
             <span className={`h-2.5 w-2.5 rounded-full ${connDot}`} />
-            {connected ? "Terhubung" : meError ? "Offline / token ditolak" : "Memeriksa…"}
+            {connected ? "Connected" : meError ? "Offline / token rejected" : "Checking…"}
           </div>
           <div className="mt-1 truncate text-xs muted-text">
-            {me ? me.email : meError || "belum dicek"}
+            {me ? me.email : meError || "not checked yet"}
           </div>
           <div className="mt-1 text-xs muted-text">
             token: {pubConfig?.token_source ?? "…"}
           </div>
           {status?.last_sync_at && (
             <div className="mt-1 text-xs muted-text">
-              terakhir sync {formatSyncTime(status.last_sync_at)}
+              last sync {formatSyncTime(status.last_sync_at)}
             </div>
           )}
           {storageStats && (
             <div className="mt-2.5">
               <div className="flex items-center justify-between text-xs muted-text">
-                <span>Penyimpanan</span>
+                <span>Storage</span>
                 <span>
-                  {formatBytes(storageStats.used)} dari{" "}
+                  {formatBytes(storageStats.used)} of{" "}
                   {formatBytes(storageStats.limit)}
                 </span>
               </div>
@@ -890,8 +890,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              aria-label={theme === "dark" ? "Tema terang" : "Tema gelap"}
-              title={theme === "dark" ? "Tema terang" : "Tema gelap"}
+              aria-label={theme === "dark" ? "Light theme" : "Dark theme"}
+              title={theme === "dark" ? "Light theme" : "Dark theme"}
               className="btn-glass rounded-lg p-1.5"
             >
               {theme === "dark" ? <SunIcon /> : <MoonIcon />}
@@ -904,8 +904,8 @@ export default function App() {
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Ubah lebar sidebar"
-        title="Seret untuk mengubah lebar sidebar (klik dua kali untuk default)"
+        aria-label="Resize sidebar"
+        title="Drag to resize the sidebar (double-click for default)"
         onMouseDown={handleSidebarResizeStart}
         onDoubleClick={() => setSidebarWidth(208)}
         className="group relative z-10 w-1.5 shrink-0 cursor-col-resize active:cursor-grabbing"
@@ -927,7 +927,7 @@ export default function App() {
             <span>{notice.text}</span>
             <button
               type="button"
-              aria-label="Tutup notifikasi"
+              aria-label="Dismiss notification"
               className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:bg-[var(--btn-bg-hover)] hover:opacity-100 active:bg-[var(--btn-bg-active)]"
               onClick={() => setNotice(null)}
             >
@@ -939,24 +939,24 @@ export default function App() {
         {view === "status" && (
           <>
             <header>
-              <h1 className="text-2xl font-bold tracking-tight">Status sinkronisasi</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Sync status</h1>
               <p className="mt-1 text-sm text-[var(--fg)]">
                 {pubConfig
                   ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
-                  : "Memuat konfigurasi…"}
+                  : "Loading configuration…"}
               </p>
             </header>
 
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className={glassPanel}>
                 <div className="text-xs font-semibold uppercase tracking-wider muted-text">
-                  Koneksi
+                  Connection
                 </div>
                 <div className="mt-1 font-semibold">
-                  {me ? "Terhubung" : meError ? "Offline / token ditolak" : "…"}
+                  {me ? "Connected" : meError ? "Offline / token rejected" : "…"}
                 </div>
                 <div className={`mt-1 truncate ${subText}`}>
-                  {me ? me.email : meError || "belum dicek"}
+                  {me ? me.email : meError || "not checked yet"}
                 </div>
               </div>
               <div className={glassPanel}>
@@ -965,43 +965,43 @@ export default function App() {
                 </div>
                 <div className="mt-1 font-semibold">
                   {status?.syncing || busy === "sync"
-                    ? "Menyinkronkan"
+                    ? "Syncing"
                     : paused
-                      ? "Dijeda"
-                      : "Aktif"}
+                      ? "Paused"
+                      : "Active"}
                 </div>
                 <div className={`mt-1 ${subText}`}>
                   {status?.syncing || busy === "sync"
-                    ? "sinkronisasi latar berjalan…"
+                    ? "background sync running…"
                     : status?.last_sync_at
-                      ? `terakhir ${formatSyncTime(status.last_sync_at)}`
-                      : "folder lokal biasa (offline-friendly)"}
+                      ? `last ${formatSyncTime(status.last_sync_at)}`
+                      : "regular local folder (offline-friendly)"}
                 </div>
               </div>
               <div className={glassPanel}>
                 <div className="text-xs font-semibold uppercase tracking-wider muted-text">
-                  Tersinkron
+                  Synced
                 </div>
                 <div className="mt-1 text-[15px] font-semibold">
-                  {status ? `${status.files_synced ?? status.entries} file` : "…"}
+                  {status ? `${status.files_synced ?? status.entries} files` : "…"}
                 </div>
                 <div className={`mt-1 ${subText}`}>
                   {status
-                    ? `${status.entries} entri · ${
+                    ? `${status.entries} entries · ${
                         queue.length > 0
-                          ? `${queue.length} operasi menunggu`
-                          : "semua tersinkron"
+                          ? `${queue.length} operations pending`
+                          : "all synced"
                       }`
-                    : "memuat…"}
+                    : "loading…"}
                 </div>
               </div>
               <div className={glassPanel}>
                 <div className="text-xs font-semibold uppercase tracking-wider muted-text">
-                  Konflik
+                  Conflicts
                 </div>
-                <div className="mt-1 font-semibold">{conflicts.length} konflik</div>
+                <div className="mt-1 font-semibold">{conflicts.length} conflicts</div>
                 <div className={`mt-1 ${subText}`}>
-                  {conflicts.length ? "kedua versi dipertahankan" : "tidak ada"}
+                  {conflicts.length ? "both versions kept" : "none"}
                 </div>
               </div>
             </section>
@@ -1013,22 +1013,22 @@ export default function App() {
                 disabled={!!busy || paused || !pubConfig?.token_present}
                 title={
                   paused
-                    ? "Sinkronisasi sedang dijeda"
+                    ? "Sync is paused"
                     : !pubConfig?.token_present
-                      ? "Atur token di Pengaturan dulu"
-                      : "Jalankan satu siklus sync sekarang"
+                      ? "Set up the token in Settings first"
+                      : "Run one sync cycle now"
                 }
               >
-                {busy === "sync" ? "Menyinkronkan…" : "Sync now"}
+                {busy === "sync" ? "Syncing…" : "Sync now"}
               </button>
               <button className={btnGlass} onClick={handleTogglePause} disabled={!!busy}>
-                {paused ? "Lanjutkan" : "Jeda"}
+                {paused ? "Resume" : "Pause"}
               </button>
               <button className={btnGlass} onClick={handleTest} disabled={!!busy}>
-                Uji koneksi
+                Test connection
               </button>
               <button className={btnGlass} onClick={handleOpenFolder} disabled={!!busy}>
-                Buka folder
+                Open folder
               </button>
               <button
                 className={btnGlass}
@@ -1038,23 +1038,23 @@ export default function App() {
                 }}
                 disabled={!!busy}
               >
-                Muat ulang
+                Refresh
               </button>
             </section>
 
             {status?.paused_prefixes?.length > 0 && (
               <section className="rounded-2xl border glass-panel p-4 text-sm">
-                <span className="font-medium text-white">Folder dijeda sinkron:</span>{" "}
+                <span className="font-medium text-white">Sync paused folders:</span>{" "}
                 {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
-                Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
+                Remove the <code>.ravaapause</code> marker in that folder to resume.
               </section>
             )}
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Antrean tertunda</h2>
+              <h2 className="font-semibold">Pending queue</h2>
               {queue.length === 0 ? (
                 <p className={`mt-2 text-sm ${subText}`}>
-                  Kosong — semua operasi sudah terkonfirmasi server.
+                  Empty — every operation is confirmed by the server.
                 </p>
               ) : (
                 <ul className="mt-2 space-y-2 text-sm">
@@ -1065,9 +1065,9 @@ export default function App() {
                     >
                       <span className="font-medium">#{item.id}</span> {item.label}
                       <span className={`block ${subText}`}>
-                        gagal {item.attempts}× · retry berikutnya{" "}
+                        failed {item.attempts}× · next retry{" "}
                         {formatRetry(item.next_retry_at)}
-                        {item.last_error ? ` · terakhir: ${item.last_error}` : ""}
+                        {item.last_error ? ` · last: ${item.last_error}` : ""}
                       </span>
                     </li>
                   ))}
@@ -1076,10 +1076,10 @@ export default function App() {
             </section>
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Aktivitas terakhir</h2>
+              <h2 className="font-semibold">Recent activity</h2>
               {(status?.recent_activity ?? []).length === 0 ? (
                 <p className={`mt-2 text-sm ${subText}`}>
-                  Belum ada aktivitas sync yang tercatat.
+                  No sync activity recorded yet.
                 </p>
               ) : (
                 <ul className="mt-2 space-y-2 text-sm">
@@ -1099,8 +1099,8 @@ export default function App() {
             </section>
 
             <footer className="text-xs muted-text">
-              Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
-              pengendali — engine sync yang sama dengan CLI{" "}
+              While offline, local changes stay safe on disk and in the queue. This window is only
+              a controller — the same sync engine as the CLI{" "}
               <code className="text-[var(--fg)]">ravaa-drive-desktop sync</code>.
             </footer>
           </>
@@ -1109,17 +1109,17 @@ export default function App() {
         {view === "konflik" && (
           <>
             <header>
-              <h1 className="text-2xl font-bold tracking-tight">Konflik</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Conflicts</h1>
               <p className="mt-1 text-sm text-[var(--fg)]">
-                Kedua versi dipertahankan apa adanya sampai kamu memilih — tidak ada yang
-                ditimpa diam-diam.
+                Both versions are kept as-is until you choose — nothing is
+                silently overwritten.
               </p>
             </header>
 
             {conflicts.length === 0 ? (
               <section className={glassPanel}>
                 <div className="text-sm text-[var(--fg)]">
-                  Tidak ada konflik — semua versi di kedua sisi selaras.
+                  No conflicts — all versions on both sides agree.
                 </div>
               </section>
             ) : (
@@ -1132,7 +1132,7 @@ export default function App() {
                     <div className="font-semibold text-[var(--fg)]">{conflict.path}</div>
                     {conflict.copy_path && (
                       <div className="mt-1 text-xs muted-text">
-                        Salinan versi lawan: {conflict.copy_path}
+                        Other version's copy: {conflict.copy_path}
                       </div>
                     )}
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -1142,18 +1142,18 @@ export default function App() {
                         onClick={() => handleResolve(conflict.path, "local")}
                       >
                         {resolving === `${conflict.path}|local`
-                          ? "Memakai lokal…"
-                          : "Pakai versi lokal"}
+                          ? "Using local…"
+                          : "Use local version"}
                       </button>
                       <button
                         className={btnGlass}
                         disabled={!!resolving}
                         onClick={() => handleResolve(conflict.path, "remote")}
-                        title="Timpa file lokal dengan versi server"
+                        title="Overwrite local file with server version"
                       >
                         {resolving === `${conflict.path}|remote`
-                          ? "Memakai server…"
-                          : "Pakai versi server"}
+                          ? "Using server…"
+                          : "Use server version"}
                       </button>
                       <button
                         className={btnGlass}
@@ -1161,13 +1161,13 @@ export default function App() {
                         onClick={() => handleResolve(conflict.path, "keep_both")}
                         title={
                           conflict.copy_path
-                            ? "Salinan ikut tersinkron sebagai file tersendiri"
-                            : "Tidak ada salinan konflik untuk file ini"
+                            ? "Copy syncs as its own file"
+                            : "No conflict copy for this file"
                         }
                       >
                         {resolving === `${conflict.path}|keep_both`
-                          ? "Menyimpan keduanya…"
-                          : "Simpan keduanya"}
+                          ? "Keeping both…"
+                          : "Keep both"}
                       </button>
                     </div>
                   </div>
@@ -1180,11 +1180,11 @@ export default function App() {
         {view === "riwayat" && (
           <>
             <header>
-              <h1 className="text-2xl font-bold tracking-tight">Riwayat versi</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Version history</h1>
               <p className="mt-1 text-sm text-zinc-300">
-                Versi lama berkasmu di server — pulihkan isinya ke folder sinkron, atau
-                unduh sebagai salinan. Pemulihan membuat versi baru dari isi saat ini,
-                jadi selalu bisa dibatalkan.
+                Your older file versions on the server — restore one's contents into the sync folder, or
+                download it as a copy. Restoring creates a new version from the current contents,
+                so it's always reversible.
               </p>
             </header>
 
@@ -1193,16 +1193,16 @@ export default function App() {
                 className={inputCls}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari berkas tersinkron…"
-                aria-label="Cari berkas tersinkron"
+                placeholder="Search synced files…"
+                aria-label="Search synced files"
               />
               {syncedFiles.length === 0 ? (
                 <p className={`mt-3 text-sm ${subText}`}>
-                  Belum ada berkas tersinkron.
+                  No synced files yet.
                 </p>
               ) : visibleFiles.length === 0 ? (
                 <p className={`mt-3 text-sm ${subText}`}>
-                  Tidak ada berkas yang cocok dengan pencarian.
+                  No files match your search.
                 </p>
               ) : (
                 <ul className="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
@@ -1216,7 +1216,7 @@ export default function App() {
                         <span className={`block ${subText}`}>
                           {formatBytes(f.size)}
                           {f.updated_at_remote
-                            ? ` · diubah ${formatDateTime(f.updated_at_remote)}`
+                            ? ` · updated ${formatDateTime(f.updated_at_remote)}`
                             : ""}
                         </span>
                       </span>
@@ -1227,8 +1227,8 @@ export default function App() {
                         disabled={!!busy || !!restoreBusyId}
                       >
                         {versionsTarget === f.path && busy === "versions"
-                          ? "Memuat…"
-                          : "Riwayat"}
+                          ? "Loading…"
+                          : "History"}
                       </button>
                     </li>
                   ))}
@@ -1238,17 +1238,17 @@ export default function App() {
 
             {versionsTarget && versionsData && (
               <section className={glassPanel}>
-                <h2 className="font-semibold break-all">Riwayat — {versionsTarget}</h2>
+                <h2 className="font-semibold break-all">History — {versionsTarget}</h2>
                 <p className={`mt-1 ${subText}`}>
-                  Saat ini: {formatBytes(versionsData.current.fileSize)}
+                  Current: {formatBytes(versionsData.current.fileSize)}
                   {versionsData.current.updatedAt
-                    ? ` · diubah ${formatDateTime(versionsData.current.updatedAt)}`
+                    ? ` · updated ${formatDateTime(versionsData.current.updatedAt)}`
                     : ""}
                 </p>
                 {versionsData.versions.length === 0 ? (
                   <p className={`mt-2 text-sm ${subText}`}>
-                    Belum ada versi lama — versi baru tersimpan di sini setiap berkas
-                    diunggah menimpa (server menyimpan maks. 10 versi).
+                    No older versions yet — a new version is saved here every time a file is
+                    uploaded over (server keeps max. 10 versions).
                   </p>
                 ) : (
                   <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
@@ -1273,7 +1273,7 @@ export default function App() {
                             onClick={() => handleRestoreVersion(v.id)}
                             disabled={!!busy || !!restoreBusyId}
                           >
-                            {restoreBusyId === v.id ? "Memulihkan…" : "Pulihkan"}
+                            {restoreBusyId === v.id ? "Restoring…" : "Restore"}
                           </button>
                           <button
                             type="button"
@@ -1282,8 +1282,8 @@ export default function App() {
                             disabled={!!busy || !!restoreBusyId}
                           >
                             {busy === "download-version"
-                              ? "Mengunduh…"
-                              : "Unduh salinan"}
+                              ? "Downloading…"
+                              : "Download copy"}
                           </button>
                         </span>
                       </li>
@@ -1299,10 +1299,10 @@ export default function App() {
           <>
             <header className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-bold tracking-tight">Dibagikan ke saya</h1>
+                <h1 className="text-2xl font-bold tracking-tight">Shared with me</h1>
                 <p className="mt-1 text-sm text-zinc-300">
-                  Berkas & folder yang dibagikan pengguna lain kepadamu. Unduh salinannya
-                  ke folder Downloads — salinan tidak ikut ter-upload ke drive-mu.
+                  Files & folders other users have shared with you. Download a copy
+                  to your Downloads folder — copies are not uploaded to your drive.
                 </p>
               </div>
               <button
@@ -1311,7 +1311,7 @@ export default function App() {
                 onClick={handleLoadShared}
                 disabled={!!busy}
               >
-                {busy === "shared" ? "Memuat…" : "Muat ulang"}
+                {busy === "shared" ? "Loading…" : "Refresh"}
               </button>
             </header>
 
@@ -1319,13 +1319,13 @@ export default function App() {
               {!sharedData ? (
                 <p className={`text-sm ${subText}`}>
                   {busy === "shared"
-                    ? "Memuat daftar…"
-                    : "Klik Muat ulang untuk memuat daftar."}
+                    ? "Loading list…"
+                    : "Click Refresh to load the list."}
                 </p>
               ) : sharedData.files.length === 0 &&
                 sharedData.folders.length === 0 ? (
                 <p className={`text-sm ${subText}`}>
-                  Belum ada yang dibagikan kepadamu.
+                  Nothing has been shared with you yet.
                 </p>
               ) : (
                 <>
@@ -1343,7 +1343,7 @@ export default function App() {
                                 {folder.name}
                               </span>
                               <span className={`block ${subText}`}>
-                                {folder._count?.files ?? 0} berkas · dari{" "}
+                                {folder._count?.files ?? 0} files · from{" "}
                                 {sharedByLabel(folder.share)} ·{" "}
                                 {permLabel(folder.share?.permission)}
                               </span>
@@ -1355,8 +1355,8 @@ export default function App() {
                               disabled={!!busy || !!sharedBusyId}
                             >
                               {sharedBusyId === folder.id
-                                ? "Mengunduh…"
-                                : "Unduh folder"}
+                                ? "Downloading…"
+                                : "Download folder"}
                             </button>
                           </li>
                         ))}
@@ -1365,7 +1365,7 @@ export default function App() {
                   )}
                   {sharedData.files.length > 0 && (
                     <>
-                      <h3 className="mt-4 text-sm font-semibold">Berkas</h3>
+                      <h3 className="mt-4 text-sm font-semibold">Files</h3>
                       <ul className="mt-2 space-y-1.5">
                         {sharedData.files.map((file) => (
                           <li
@@ -1377,7 +1377,7 @@ export default function App() {
                                 {file.name}
                               </span>
                               <span className={`block ${subText}`}>
-                                {formatBytes(file.fileSize)} · dari{" "}
+                                {formatBytes(file.fileSize)} · from{" "}
                                 {sharedByLabel(file.share)} ·{" "}
                                 {permLabel(file.share?.permission)}
                               </span>
@@ -1389,8 +1389,8 @@ export default function App() {
                               disabled={!!busy || !!sharedBusyId}
                             >
                               {sharedBusyId === file.id
-                                ? "Mengunduh…"
-                                : "Unduh salinan"}
+                                ? "Downloading…"
+                                : "Download copy"}
                             </button>
                           </li>
                         ))}
@@ -1406,10 +1406,10 @@ export default function App() {
         {view === "pengaturan" && (
           <>
             <header>
-              <h1 className="text-2xl font-bold tracking-tight">Pengaturan</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
               <p className="mt-1 text-sm text-[var(--fg)]">
-                Masuk dengan akunmu — token perangkat dibuat otomatis dan hanya disimpan di
-                keyring OS.
+                Sign in with your account — a device token is created automatically and stored only in
+                the OS keyring.
               </p>
             </header>
 
@@ -1417,25 +1417,25 @@ export default function App() {
               <h2 className="font-semibold">Server</h2>
               <div className="mt-3">
                 <label className={labelCls} htmlFor="serverUrl">
-                  URL server Ravaa Drive
+                  Ravaa Drive server URL
                 </label>
                 <input
                   id="serverUrl"
                   className={inputCls}
                   value={form.serverUrl}
                   onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
-                  placeholder="https://drive.contoh.id"
+                  placeholder="https://drive.example.com"
                 />
                 <p className={`mt-1 ${subText}`}>
-                  Alamat server Ravaa yang sudah kamu deploy. `http://localhost:2713` hanya
-                  benar bila server berjalan di komputer ini — kalau tidak ada server di
-                  alamat itu, login akan gagal terhubung.
+                  The address of the Ravaa server you deployed. `http://localhost:2713` is only
+                  correct if the server runs on this computer — if nothing serves
+                  that address, login will fail to connect.
                 </p>
               </div>
             </section>
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Masuk ke server</h2>
+              <h2 className="font-semibold">Sign in to server</h2>
               <div className="mt-3 space-y-3">
                 <div>
                   <label className={labelCls} htmlFor="loginEmail">
@@ -1447,7 +1447,7 @@ export default function App() {
                     className={inputCls}
                     value={loginForm.email}
                     onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-                    placeholder="nama@contoh.id"
+                    placeholder="name@example.com"
                     autoComplete="username"
                   />
                 </div>
@@ -1461,7 +1461,7 @@ export default function App() {
                     onChange={(e) =>
                       setLoginForm({ ...loginForm, password: e.target.value })
                     }
-                    placeholder="Password akun Ravaa Drive"
+                    placeholder="Your Ravaa Drive account password"
                     autoComplete="current-password"
                     visible={showLoginPassword}
                     onToggle={() => setShowLoginPassword((v) => !v)}
@@ -1480,30 +1480,30 @@ export default function App() {
                   disabled={!!busy || !form.serverUrl.trim() || !loginForm.email.trim()}
                   title={
                     !form.serverUrl.trim()
-                      ? "Isi URL server di kartu Server di atas dulu"
+                      ? "Enter the server URL in the Server card above first"
                       : !loginForm.email.trim()
-                        ? "Isi email dulu"
-                        : "Masuk dan simpan token perangkat ke keyring OS"
+                        ? "Enter your email first"
+                        : "Sign in and store the device token in the OS keyring"
                   }
                 >
-                  {busy === "login" ? "Masuk…" : "Masuk & simpan token"}
+                  {busy === "login" ? "Signing in…" : "Sign in & save token"}
                 </button>
                 <p className={subText}>
-                  Tidak perlu menambahkan token manual: server membuat token perangkat
-                  baru untuk mesin ini saat masuk, dan token itu hanya disimpan di keyring
-                  OS (tidak pernah ke file biasa). Cabut tokennya kapan saja dari panel
-                  admin server. Field token manual di bawah hanya untuk perangkat yang
-                  tokennya dibuatkan admin.
+                  No need to add a token manually: the server creates a device token
+                  for this machine at sign-in, and that token is stored only in the OS keyring
+                  (never in a plain file). Revoke the token anytime from the server
+                  admin panel. The manual token field below is only for devices whose
+                  token was created by an admin.
                 </p>
               </div>
             </section>
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Token manual & folder</h2>
+              <h2 className="font-semibold">Manual token & folder</h2>
               <form onSubmit={handleSave} className="mt-3 space-y-3">
                 <div>
                   <label className={labelCls} htmlFor="token">
-                    Token perangkat (ravaa_…) — manual
+                    Device token (ravaa_…) — manual
                   </label>
                   <PasswordInput
                     id="token"
@@ -1511,23 +1511,23 @@ export default function App() {
                     onChange={(e) => setForm({ ...form, token: e.target.value })}
                     placeholder={
                       pubConfig?.token_present
-                        ? "Sudah tersimpan di keyring OS — isi hanya bila mengganti"
-                        : "Tempel token dari panel admin server (scope drive), atau masuk di atas"
+                        ? "Already stored in the OS keyring — fill only to replace it"
+                        : "Paste a token from the server admin panel (drive scope), or sign in above"
                     }
                     autoComplete="off"
                     visible={showToken}
                     onToggle={() => setShowToken((v) => !v)}
                   />
                   <p className={`mt-1 ${subText}`}>
-                    Sumber token sekarang: {pubConfig?.token_source ?? "…"}. Bila kamu sudah
-                    masuk dengan email/password di atas, kosongkan field ini — tokennya
-                    sudah tersimpan otomatis. Token tidak pernah ditulis ke file
-                    biasa/config — hanya keyring OS.
+                    Current token source: {pubConfig?.token_source ?? "…"}. If you already
+                    sign in with email/password above, leave this field empty — its token
+                    is already stored automatically. The token is never written to a plain file/
+                    config — OS keyring only.
                   </p>
                 </div>
                 <div>
                   <label className={labelCls} htmlFor="syncRoot">
-                    Folder lokal sinkron
+                    Local sync folder
                   </label>
                   <div className="flex flex-wrap items-stretch gap-2">
                     <input
@@ -1541,9 +1541,9 @@ export default function App() {
                       type="button"
                       className={btnGlass}
                       onClick={handlePickFolder}
-                      title="Pilih folder dengan dialog file manager OS"
+                      title="Choose a folder with the OS file manager dialog"
                     >
-                      Pilih…
+                      Choose…
                     </button>
                     <button
                       type="button"
@@ -1552,7 +1552,7 @@ export default function App() {
                         pubConfig?.default_sync_root &&
                         setForm((prev) => ({ ...prev, syncRoot: pubConfig.default_sync_root }))
                       }
-                      title="Kembalikan ke folder default"
+                      title="Restore default folder"
                     >
                       Default
                     </button>
@@ -1561,15 +1561,15 @@ export default function App() {
                       className={btnGlass}
                       onClick={handlePinSidebar}
                       disabled={!!busy}
-                      title="Sematkan folder ini ke sidebar file manager (Places/Bookmarks)"
+                      title="Pin this folder to the file manager sidebar (Places/Bookmarks)"
                     >
-                      Sematkan ke sidebar
+                      Pin to sidebar
                     </button>
                   </div>
                   <p className={`mt-1 ${subText}`}>
-                    Default: {pubConfig?.default_sync_root ?? "…"} — dibuat otomatis oleh
-                    aplikasi bila belum ada, dan tampil di sidebar file manager setelah
-                    disematkan. Sesudah masuk, isi folder langsung disinkronkan dari server.
+                    Default: {pubConfig?.default_sync_root ?? "…"} — created automatically by
+                    the app if it doesn't exist yet, and shown in the file manager sidebar once
+                    pinned. After signing in, folder contents are synced from the server right away.
                   </p>
                 </div>
                 <label className="flex items-center gap-2 text-sm text-slate-200">
@@ -1580,11 +1580,11 @@ export default function App() {
                     onChange={handleAutostartChange}
                     disabled={busy === "autostart"}
                   />
-                  Jalankan otomatis tiap login (autostart)
+                  Start automatically at each login (autostart)
                 </label>
                 <div>
                   <label className={labelCls} htmlFor="selectiveRoots">
-                    Folder terpilih (selective sync, satu per baris)
+                    Selected folders (selective sync, one per line)
                   </label>
                   <textarea
                     id="selectiveRoots"
@@ -1592,11 +1592,11 @@ export default function App() {
                     rows={3}
                     value={selectiveText}
                     onChange={(e) => setSelectiveText(e.target.value)}
-                    placeholder={"Kosong = semua folder disinkronkan\nDokumen\nFoto/Keluarga"}
+                    placeholder={"Empty = all folders synced\nDocuments\nPhotos/Family"}
                   />
                   <p className={`mt-1 ${subText}`}>
-                    Folder yang tidak terdaftar dibekukan apa adanya di kedua sisi — tidak
-                    diunduh, tidak diunggah, tidak dihapus.
+                    Folders not listed are frozen as-is on both sides — not
+                    downloaded, not uploaded, not deleted.
                   </p>
                   <button
                     type="button"
@@ -1604,25 +1604,25 @@ export default function App() {
                     onClick={handleSaveSelective}
                     disabled={!!busy}
                   >
-                    {busy === "selective" ? "Menyimpan…" : "Simpan folder terpilih"}
+                    {busy === "selective" ? "Saving…" : "Save selected folders"}
                   </button>
                 </div>
                 <button type="submit" className={btnPrimary} disabled={!!busy}>
-                  {busy === "save" ? "Menyimpan…" : "Simpan pengaturan"}
+                  {busy === "save" ? "Saving…" : "Save settings"}
                 </button>
               </form>
             </section>
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Pembaruhan</h2>
+              <h2 className="font-semibold">Updates</h2>
               <p className={`mt-1 ${subText}`}>
-                Versi terpasang: v{appVersion || "…"}
+                Installed version: v{appVersion || "…"}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {pendingUpdateVersion ? (
                   <>
                     <span className="text-sm text-[var(--fg)]">
-                      Versi {pendingUpdateVersion} tersedia
+                      Version {pendingUpdateVersion} available
                     </span>
                     <button
                       type="button"
@@ -1632,9 +1632,9 @@ export default function App() {
                     >
                       {busy === "update-install"
                         ? updateProgress
-                          ? `Mengunduh… ${updateProgress}%`
-                          : "Memasang…"
-                        : "Unduh & pasang"}
+                          ? `Downloading… ${updateProgress}%`
+                          : "Installing…"
+                        : "Download & install"}
                     </button>
                     <button
                       type="button"
@@ -1642,7 +1642,7 @@ export default function App() {
                       onClick={clearPendingUpdate}
                       disabled={!!busy}
                     >
-                      Nanti
+                      Later
                     </button>
                   </>
                 ) : (
@@ -1654,8 +1654,8 @@ export default function App() {
                       disabled={!!busy}
                     >
                       {busy === "update-check"
-                        ? "Memeriksa pembaruhan…"
-                        : "Periksa pembaruhan"}
+                        ? "Checking for updates…"
+                        : "Check for updates"}
                     </button>
                     {updateNote && (
                       <span className="text-sm font-medium text-emerald-400">
@@ -1666,9 +1666,9 @@ export default function App() {
                 )}
               </div>
               <p className={`mt-2 ${subText}`}>
-                Windows & Linux AppImage bisa memperbarui diri langsung dari sini. Paket
-                Linux .deb/.rpm tidak bisa memperbarui diri sendiri — unduh paket terbaru
-                dari halaman Release bila ada versi baru.
+                Windows & Linux AppImage can update themselves right from here.
+                Linux .deb/.rpm packages can't update themselves — download the latest package
+                from the Releases page when a new version is out.
               </p>
             </section>
           </>
