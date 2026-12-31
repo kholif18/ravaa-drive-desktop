@@ -141,7 +141,10 @@ jobs:
               bundle = find(pat)
               if bundle:
                   sig = open(bundle + ".sig").read().strip()
-                  name = urllib.parse.quote(os.path.basename(bundle))
+                  # GitHub menamai aset rilis dengan titik, bukan spasi
+                  # ("Ravaa.Drive.Desktop_…") — URL hasil quote nama
+                  # lokal yang ber-spasi akan 404 dari updater.
+                  name = urllib.parse.quote(os.path.basename(bundle).replace(" ", "."))
                   platforms[platform] = {
                       "signature": sig,
                       "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",

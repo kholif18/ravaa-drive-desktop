@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { open, ask } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -188,6 +188,9 @@ export default function App() {
   });
   const [appVersion, setAppVersion] = useState("");
   const [updateNote, setUpdateNote] = useState("");
+  const [pendingUpdateVersion, setPendingUpdateVersion] = useState("");
+  const [updateProgress, setUpdateProgress] = useState(null);
+  const pendingUpdateRef = useRef(null);
   const [selectiveText, setSelectiveText] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -246,7 +249,7 @@ export default function App() {
   useEffect(() => {
     getVersion()
       .then(setAppVersion)
-      .catch(() => setAppVersion("0.1.3"));
+      .catch(() => setAppVersion("0.1.4"));
   }, []);
 
   // Catatan hasil cek pembaruhan di sebelah tombol hilang sendiri.
@@ -255,6 +258,8 @@ export default function App() {
     const timer = setTimeout(() => setUpdateNote(""), 4000);
     return () => clearTimeout(timer);
   }, [updateNote]);
+  // (pendingUpdateVersion sengaja tidak ikut dibersihkan timer:
+  // tawaran inline tetap tampil sampai pengguna memilih.)
 
   // Segarkan kartu status & koneksi secara berkala — daemon watcher
   // di background (backend) bisa mengubah antrean/entri tanpa
@@ -497,8 +502,16 @@ export default function App() {
     }
   }
 
+  function updateErrorHint(e, verb) {
+    const msg = String(e);
+    const hint404 = msg.includes("404")
+      ? " — aset tidak ditemukan (404), rilis terbaru mungkin belum selesai terbit; coba lagi nanti"
+      : "";
+    return `Gagal ${verb} pembaruhan: ${msg}${hint404} (butuh koneksi internet; pembaruhan resmi hanya dari GitHub Release repo ini)`;
+  }
+
   async function handleCheckUpdate() {
-    setBusy("update");
+    setBusy("update-check");
     setNotice(null);
     setUpdateNote("");
     try {
@@ -509,48 +522,49 @@ export default function App() {
         setUpdateNote(`✓ Sudah versi terbaru (v${appVersion || "…"})`);
         return;
       }
-      const yes = await ask(
-        `Versi ${update.version} tersedia (sekarang v${update.currentVersion}). Unduh dan pasang sekarang? Aplikasi akan restart setelah terpasang.`,
-        {
-          title: "Pembaruhan tersedia",
-          kind: "info",
-          okLabel: "Unduh & pasang",
-          cancelLabel: "Nanti",
-        }
-      );
-      if (!yes) {
-        setNotice({
-          type: "ok",
-          text: `Pembaruhan ${update.version} ditunda — periksa lagi kapan saja dari menu ini.`,
-        });
-        return;
-      }
+      // Ada pembaruhan: tawarkan inline di sebelah tombol (tanpa
+      // dialog native) — pengguna memilih Unduh & pasang atau Nanti.
+      pendingUpdateRef.current = update;
+      setPendingUpdateVersion(update.version);
+    } catch (e) {
+      setNotice({ type: "error", text: updateErrorHint(e, "memeriksa") });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function clearPendingUpdate() {
+    pendingUpdateRef.current = null;
+    setPendingUpdateVersion("");
+  }
+
+  async function handleInstallUpdate() {
+    const update = pendingUpdateRef.current;
+    if (!update) return;
+    setBusy("update-install");
+    setUpdateProgress(0);
+    setNotice(null);
+    try {
       let downloaded = 0;
       let total = 0;
       await update.downloadAndInstall((event) => {
         if (event.event === "Started") {
           total = event.data.contentLength ?? 0;
-          setNotice({ type: "ok", text: "Mengunduh pembaruhan…" });
         } else if (event.event === "Progress") {
           downloaded += event.data.chunkLength;
           if (total > 0) {
-            setNotice({
-              type: "ok",
-              text: `Mengunduh pembaruhan… ${Math.round((downloaded / total) * 100)}%`,
-            });
+            setUpdateProgress(Math.round((downloaded / total) * 100));
           }
-        } else if (event.event === "Finished") {
-          setNotice({ type: "ok", text: "Pembaruhan terpasang — memulai ulang aplikasi…" });
         }
       });
+      setNotice({ type: "ok", text: "Pembaruhan terpasang — memulai ulang aplikasi…" });
+      clearPendingUpdate();
       await relaunch();
     } catch (e) {
-      setNotice({
-        type: "error",
-        text: `Gagal memeriksa pembaruhan: ${e} (butuh koneksi internet; pembaruhan resmi hanya dari GitHub Release repo ini)`,
-      });
+      setNotice({ type: "error", text: updateErrorHint(e, "memasang") });
     } finally {
       setBusy("");
+      setUpdateProgress(null);
     }
   }
 
@@ -1105,18 +1119,50 @@ export default function App() {
                 Versi terpasang: v{appVersion || "…"}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className={btnGlass}
-                  onClick={handleCheckUpdate}
-                  disabled={!!busy}
-                >
-                  {busy === "update" ? "Memeriksa pembaruhan…" : "Periksa pembaruhan"}
-                </button>
-                {updateNote && (
-                  <span className="text-sm font-medium text-emerald-400">
-                    {updateNote}
-                  </span>
+                {pendingUpdateVersion ? (
+                  <>
+                    <span className="text-sm text-[var(--fg)]">
+                      Versi {pendingUpdateVersion} tersedia
+                    </span>
+                    <button
+                      type="button"
+                      className={btnPrimary}
+                      onClick={handleInstallUpdate}
+                      disabled={!!busy}
+                    >
+                      {busy === "update-install"
+                        ? updateProgress
+                          ? `Mengunduh… ${updateProgress}%`
+                          : "Memasang…"
+                        : "Unduh & pasang"}
+                    </button>
+                    <button
+                      type="button"
+                      className={btnGlass}
+                      onClick={clearPendingUpdate}
+                      disabled={!!busy}
+                    >
+                      Nanti
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={btnGlass}
+                      onClick={handleCheckUpdate}
+                      disabled={!!busy}
+                    >
+                      {busy === "update-check"
+                        ? "Memeriksa pembaruhan…"
+                        : "Periksa pembaruhan"}
+                    </button>
+                    {updateNote && (
+                      <span className="text-sm font-medium text-emerald-400">
+                        {updateNote}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               <p className={`mt-2 ${subText}`}>
