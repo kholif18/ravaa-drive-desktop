@@ -14,13 +14,13 @@ import logoUrl from "./assets/logo.png";
 // mengembalikan token ke frontend.
 
 const glassPanel =
-  "glass-panel rounded-md p-4";
+  "glass-panel rounded-2xl p-4";
 const btnPrimary =
-  "btn-accent rounded-[3px] px-3.5 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
+  "btn-accent rounded-md px-3.5 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
 const btnGlass =
-  "btn-glass rounded-[3px] px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
+  "btn-glass rounded-md px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "input-glass w-full rounded-[3px] px-3 py-2 text-sm transition";
+  "input-glass w-full rounded-md px-3 py-2 text-sm transition";
 const labelCls = "mb-1.5 block text-sm font-medium";
 const subText = "text-xs muted-text";
 
@@ -184,7 +184,7 @@ function PasswordInput({
         onClick={onToggle}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         title={visible ? "Sembunyikan password" : "Tampilkan password"}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[3px] p-1.5 muted-text transition hover:bg-[var(--btn-bg-hover)] hover:text-[var(--fg)] active:bg-[var(--btn-bg-active)]"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 muted-text transition hover:bg-[var(--btn-bg-hover)] hover:text-[var(--fg)] active:bg-[var(--btn-bg-active)]"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
       </button>
@@ -825,7 +825,7 @@ export default function App() {
                     handleLoadShared();
                   }
                 }}
-                className={`flex w-full items-center justify-between rounded-[3px] px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                className={`flex w-full items-center justify-between rounded-md px-3.5 py-2.5 text-left text-sm font-medium transition ${
                   active
                     ? "nav-item nav-item-active"
                     : "nav-item"
@@ -842,7 +842,7 @@ export default function App() {
           })}
         </nav>
 
-        <div className="glass-panel mt-auto rounded-md p-3.5">
+        <div className="glass-panel mt-auto rounded-2xl p-3.5">
           <div className="flex items-center gap-2 text-sm font-medium">
             <span className={`h-2.5 w-2.5 rounded-full ${connDot}`} />
             {connected ? "Terhubung" : meError ? "Offline / token ditolak" : "Memeriksa…"}
@@ -892,7 +892,7 @@ export default function App() {
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               aria-label={theme === "dark" ? "Tema terang" : "Tema gelap"}
               title={theme === "dark" ? "Tema terang" : "Tema gelap"}
-              className="btn-glass rounded-[3px] p-1.5"
+              className="btn-glass rounded-md p-1.5"
             >
               {theme === "dark" ? <SunIcon /> : <MoonIcon />}
             </button>
@@ -920,15 +920,15 @@ export default function App() {
           <div
             className={`flex items-start justify-between gap-3 ${
               notice.type === "error"
-                ? "rounded-md border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
-                : "rounded-md border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
+                ? "rounded-2xl border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
+                : "rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
             }`}
           >
             <span>{notice.text}</span>
             <button
               type="button"
               aria-label="Tutup notifikasi"
-              className="shrink-0 rounded-[3px] px-1.5 leading-none opacity-70 transition hover:bg-[var(--btn-bg-hover)] hover:opacity-100 active:bg-[var(--btn-bg-active)]"
+              className="shrink-0 rounded-md px-1.5 leading-none opacity-70 transition hover:bg-[var(--btn-bg-hover)] hover:opacity-100 active:bg-[var(--btn-bg-active)]"
               onClick={() => setNotice(null)}
             >
               ×
@@ -1043,7 +1043,7 @@ export default function App() {
             </section>
 
             {status?.paused_prefixes?.length > 0 && (
-              <section className="rounded-md border glass-panel p-4 text-sm">
+              <section className="rounded-2xl border glass-panel p-4 text-sm">
                 <span className="font-medium text-white">Folder dijeda sinkron:</span>{" "}
                 {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
                 Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
@@ -1127,7 +1127,7 @@ export default function App() {
                 {conflicts.map((conflict) => (
                   <div
                     key={conflict.path}
-                    className="rounded-md border border-amber-200/25 bg-amber-400/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl"
+                    className="rounded-3xl border border-amber-200/25 bg-amber-400/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl"
                   >
                     <div className="font-semibold text-[var(--fg)]">{conflict.path}</div>
                     {conflict.copy_path && (
@@ -1209,7 +1209,7 @@ export default function App() {
                   {visibleFiles.map((f) => (
                     <li
                       key={f.path}
-                      className="flex items-center justify-between gap-3 rounded-md border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{f.path}</span>
@@ -1255,7 +1255,7 @@ export default function App() {
                     {versionsData.versions.map((v) => (
                       <li
                         key={v.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 backdrop-blur-md"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 backdrop-blur-md"
                       >
                         <span>
                           <span className="block text-sm font-medium">
@@ -1336,7 +1336,7 @@ export default function App() {
                         {sharedData.folders.map((folder) => (
                           <li
                             key={folder.id}
-                            className="flex items-center justify-between gap-3 rounded-md border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-medium">
@@ -1370,7 +1370,7 @@ export default function App() {
                         {sharedData.files.map((file) => (
                           <li
                             key={file.id}
-                            className="flex items-center justify-between gap-3 rounded-md border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-medium">
