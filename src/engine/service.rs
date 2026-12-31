@@ -249,7 +249,35 @@ fn safe_leaf_name(name: &str) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| "tanpa-nama".to_string())
+        .unwrap_or_else(|| "unnamed".to_string())
+}
+
+/// Path anak unik di `dir` untuk `leaf`: bila sudah ada, sisipkan
+/// ` (2)`, ` (3)`, … sebelum ekstensi berkas — atau di akhir nama
+/// folder bila `is_file` false.
+fn unique_child_path(dir: &std::path::Path, leaf: &str, is_file: bool) -> PathBuf {
+    let (stem, ext) = if is_file {
+        crate::engine::scan::split_stem_ext(leaf)
+    } else {
+        (leaf, None)
+    };
+    let mut candidate = leaf.to_string();
+    let mut n = 2_u32;
+    while dir.join(&candidate).exists() {
+        candidate = match ext {
+            Some(ext) => format!("{stem} ({n}).{ext}"),
+            None => format!("{stem} ({n})"),
+        };
+        n += 1;
+    }
+    dir.join(candidate)
+}
+
+/// Buat direktori (rekursif) dengan satu pesan error yang sama.
+async fn ensure_dir(dir: &std::path::Path) -> Result<(), ServiceError> {
+    tokio::fs::create_dir_all(dir)
+        .await
+        .map_err(|e| ServiceError::Message(format!("Failed to create {}: {e}", dir.display())))
 }
 
 /// Service engine yang dipegang UI/Tauri sebagai managed state.
@@ -821,23 +849,16 @@ impl SyncService {
             .as_deref()
             .and_then(crate::engine::diff::conflict_stamp_from_iso)
             .unwrap_or_else(|| crate::engine::diff::conflict_stamp_from_epoch(epoch_now_secs()));
-        let (parent, leaf) = match path.rsplit_once('/') {
-            Some((parent, leaf)) => (Some(parent.to_string()), leaf.to_string()),
-            None => (None, path.to_string()),
-        };
-        let (stem, ext) = match leaf.rsplit_once('.') {
-            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
-                (stem.to_string(), Some(ext.to_string()))
-            }
-            _ => (leaf.clone(), None),
-        };
+        let parent = crate::engine::scan::parent_rel(path);
+        let leaf = crate::engine::scan::leaf_name(path);
+        let (stem, ext) = crate::engine::scan::split_stem_ext(leaf);
         let make_name = |n: u32| {
             let labeled = if n <= 1 {
                 format!("{stem} (version {stamp})")
             } else {
                 format!("{stem} (version {stamp} {n})")
             };
-            let name = match &ext {
+            let name = match ext {
                 Some(ext) => format!("{labeled}.{ext}"),
                 None => labeled,
             };
@@ -905,26 +926,9 @@ impl SyncService {
         let client = self.require_client()?;
         let server_url = self.config_snapshot().server_url;
         let dir = downloads_dir();
-        tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-            ServiceError::Message(format!("Failed to create {}: {e}", dir.display()))
-        })?;
+        ensure_dir(&dir).await?;
         let leaf = safe_leaf_name(filename);
-        let (stem, ext) = match leaf.rsplit_once('.') {
-            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
-                (stem.to_string(), Some(ext.to_string()))
-            }
-            _ => (leaf.clone(), None),
-        };
-        let mut candidate = leaf.clone();
-        let mut n = 2_u32;
-        while dir.join(&candidate).exists() {
-            candidate = match &ext {
-                Some(ext) => format!("{stem} ({n}).{ext}"),
-                None => format!("{stem} ({n})"),
-            };
-            n += 1;
-        }
-        let dest = dir.join(&candidate);
+        let dest = unique_child_path(&dir, &leaf, true);
         client
             .download_raw_to_file(file_id, &dest, 0)
             .await
@@ -948,16 +952,9 @@ impl SyncService {
         let client = self.require_client()?;
         let server_url = self.config_snapshot().server_url;
         let dir = downloads_dir();
-        tokio::fs::create_dir_all(&dir).await.map_err(|e| {
-            ServiceError::Message(format!("Failed to create {}: {e}", dir.display()))
-        })?;
+        ensure_dir(&dir).await?;
         let leaf = safe_leaf_name(name);
-        let mut dest = dir.join(&leaf);
-        let mut n = 2_u32;
-        while dest.exists() {
-            dest = dir.join(format!("{leaf} ({n})"));
-            n += 1;
-        }
+        let dest = unique_child_path(&dir, &leaf, false);
         let count = Self::download_folder_recursive(&client, &server_url, folder_id, &dest).await?;
         let _ = self.state.log_activity(
             "download_shared_folder",

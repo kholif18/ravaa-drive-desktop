@@ -8,7 +8,7 @@ resolver = "2"
 name = "ravaa-drive-desktop"
 version = "0.1.6"
 edition = "2021"
-description = "Ravaa Drive Desktop — sync dua arah + offline (Windows dulu)"
+description = "Ravaa Drive Desktop — sinkron dua arah + offline (Windows/Linux)"
 license = "MIT"
 
 # Milestone 0 (ROADMAP.md): library engine terpisah dari binary tipis.

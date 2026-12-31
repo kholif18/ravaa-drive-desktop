@@ -144,14 +144,6 @@ impl Entry {
             state: EntryState::Synced,
         }
     }
-
-    /// Entri baru folder yang belum tersinkron.
-    pub fn new_folder(path: impl Into<String>) -> Self {
-        Self {
-            kind: EntryKind::Folder,
-            ..Self::new_file(path)
-        }
-    }
 }
 
 /// Satu baris `queue`: operasi yang belum selesai (belum dikonfirmasi server).

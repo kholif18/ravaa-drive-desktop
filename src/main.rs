@@ -1,9 +1,7 @@
-//! Binary CLI tipis di atas library engine (Milestone 0).
+//! Binary CLI tipis di atas library engine.
 //!
-//! Sengaja tipis: parsing argumen seperlunya, semua pekerjaan di
-//! `ravaa_drive_desktop::…`. Perintah sync sesungguhnya (`sync`,
-//! `status` antrean/konflik) datang di Milestone 1 bersama engine-nya;
-//! M0 hanya membuktikan kontrak API: `whoami` dan `list`.
+//! Parsing argumen dilakukan di sini; semua pekerjaan sinkronisasi
+//! ada di `ravaa_drive_desktop::…` (dipakai bersama shell Tauri).
 //!
 //! Config dev dibaca dari env / `rt.txt` (lihat modul `config`).
 //! Token tidak pernah dicetak dalam bentuk apa pun.

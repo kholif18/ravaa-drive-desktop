@@ -196,10 +196,7 @@ pub fn conflict_copy_path(
         Some((parent, leaf)) => (Some(parent), leaf),
         None => (None, path),
     };
-    let (stem, ext) = match leaf.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, Some(ext)),
-        _ => (leaf, None),
-    };
+    let (stem, ext) = crate::engine::scan::split_stem_ext(leaf);
     let make = |n: u32| {
         let labeled_stem = if n <= 1 {
             format!("{stem} (conflict {stamp})")

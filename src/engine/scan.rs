@@ -137,6 +137,15 @@ pub fn leaf_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// Pecah nama leaf jadi (stem, ekstensi) di titik terakhir; ekstensi
+/// `None` bila tidak ada titik atau titik berada di awal/akhir nama.
+pub fn split_stem_ext(leaf: &str) -> (&str, Option<&str>) {
+    match leaf.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, Some(ext)),
+        _ => (leaf, None),
+    }
+}
+
 /// Aturan abaikan (M1, dilengkapi M3) — daftar sengaja kecil dan eksplisit;
 /// pola per-folder (`.ravaaignore`) adalah Milestone 4. Yang diabaikan di
 /// sini adalah sampah yang *pasti* bukan konten pengguna:
