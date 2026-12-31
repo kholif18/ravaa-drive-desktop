@@ -33,7 +33,9 @@ function formatBytes(n) {
   if (n == null) return "—";
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 * 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  return `${(n / (1024 * 1024 * 1024 * 1024)).toFixed(1)} TB`;
 }
 
 function formatDateTime(iso) {
@@ -47,6 +49,17 @@ function formatDateTime(iso) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function permLabel(p) {
+  if (p === "edit") return "Bisa diedit";
+  if (p === "view") return "Hanya lihat";
+  return p || "";
+}
+
+function sharedByLabel(share) {
+  const b = share?.sharedBy;
+  return b?.fullName || b?.email || "pengguna lain";
 }
 
 function formatSyncTime(epochSecs) {
@@ -183,6 +196,7 @@ const NAV = [
   { id: "status", label: "Status" },
   { id: "konflik", label: "Konflik" },
   { id: "riwayat", label: "Riwayat" },
+  { id: "dibagikan", label: "Dibagikan" },
   { id: "pengaturan", label: "Pengaturan" },
 ];
 
@@ -202,6 +216,8 @@ export default function App() {
   const [versionsTarget, setVersionsTarget] = useState("");
   const [versionsData, setVersionsData] = useState(null);
   const [restoreBusyId, setRestoreBusyId] = useState("");
+  const [sharedData, setSharedData] = useState(null);
+  const [sharedBusyId, setSharedBusyId] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [theme, setTheme] = useState(() => {
@@ -212,6 +228,7 @@ export default function App() {
     }
   });
   const [appVersion, setAppVersion] = useState("");
+  const [storageStats, setStorageStats] = useState(null);
   const [updateNote, setUpdateNote] = useState("");
   const [pendingUpdateVersion, setPendingUpdateVersion] = useState("");
   const [updateProgress, setUpdateProgress] = useState(null);
@@ -250,11 +267,20 @@ export default function App() {
     }
   }, []);
 
+  const refreshStorage = useCallback(async () => {
+    try {
+      setStorageStats(await invoke("get_storage_stats"));
+    } catch {
+      setStorageStats(null);
+    }
+  }, []);
+
   const testConnection = useCallback(async () => {
     try {
       const user = await invoke("get_me");
       setMe(user);
       setMeError("");
+      refreshStorage();
       return user;
     } catch (e) {
       setMe(null);
@@ -308,6 +334,7 @@ export default function App() {
   // field form tidak pernah ditimpa polling.
   useEffect(() => {
     const id = setInterval(async () => {
+      refreshStorage();
       try {
         setStatus(await invoke("get_status"));
       } catch {
@@ -322,7 +349,7 @@ export default function App() {
       }
     }, 15000);
     return () => clearInterval(id);
-  }, []);
+  }, [refreshStorage]);
 
   // Notifikasi banner hilang sendiri: sukses 4 dtk, error 7 dtk
   // (error lebih lama karena perlu dibaca). Tombol × juga menutupnya.
@@ -696,6 +723,52 @@ export default function App() {
     window.addEventListener("mouseup", onUp);
   }
 
+  async function handleLoadShared() {
+    setBusy("shared");
+    setNotice(null);
+    try {
+      setSharedData(await invoke("get_shared_with_me"));
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleDownloadSharedFile(file) {
+    setSharedBusyId(file.id);
+    setNotice(null);
+    try {
+      const dest = await invoke("download_shared_file", {
+        fileId: file.id,
+        filename: file.name,
+      });
+      setNotice({ type: "ok", text: `Salinan tersimpan di ${dest}` });
+      loadAll();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setSharedBusyId("");
+    }
+  }
+
+  async function handleDownloadSharedFolder(folder) {
+    setSharedBusyId(folder.id);
+    setNotice(null);
+    try {
+      const dest = await invoke("download_shared_folder", {
+        folderId: folder.id,
+        name: folder.name,
+      });
+      setNotice({ type: "ok", text: `Folder terunduh ke ${dest}` });
+      loadAll();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setSharedBusyId("");
+    }
+  }
+
   async function handleOpenFolder() {
     try {
       await invoke("open_sync_root");
@@ -745,7 +818,12 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setView(item.id)}
+                onClick={() => {
+                  setView(item.id);
+                  if (item.id === "dibagikan" && !sharedData) {
+                    handleLoadShared();
+                  }
+                }}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
                   active
                     ? "nav-item nav-item-active"
@@ -777,6 +855,30 @@ export default function App() {
           {status?.last_sync_at && (
             <div className="mt-1 text-xs muted-text">
               terakhir sync {formatSyncTime(status.last_sync_at)}
+            </div>
+          )}
+          {storageStats && (
+            <div className="mt-2.5">
+              <div className="flex items-center justify-between text-xs muted-text">
+                <span>Penyimpanan</span>
+                <span>
+                  {formatBytes(storageStats.used)} dari{" "}
+                  {formatBytes(storageStats.limit)}
+                </span>
+              </div>
+              {storageStats.limit > 0 && (
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--card-border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(0, (storageStats.used / storageStats.limit) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
           <div
@@ -1189,6 +1291,114 @@ export default function App() {
                 )}
               </section>
             )}
+          </>
+        )}
+
+        {view === "dibagikan" && (
+          <>
+            <header className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight">Dibagikan ke saya</h1>
+                <p className="mt-1 text-sm text-zinc-300">
+                  Berkas & folder yang dibagikan pengguna lain kepadamu. Unduh salinannya
+                  ke folder Downloads — salinan tidak ikut ter-upload ke drive-mu.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={btnGlass}
+                onClick={handleLoadShared}
+                disabled={!!busy}
+              >
+                {busy === "shared" ? "Memuat…" : "Muat ulang"}
+              </button>
+            </header>
+
+            <section className={glassPanel}>
+              {!sharedData ? (
+                <p className={`text-sm ${subText}`}>
+                  {busy === "shared"
+                    ? "Memuat daftar…"
+                    : "Klik Muat ulang untuk memuat daftar."}
+                </p>
+              ) : sharedData.files.length === 0 &&
+                sharedData.folders.length === 0 ? (
+                <p className={`text-sm ${subText}`}>
+                  Belum ada yang dibagikan kepadamu.
+                </p>
+              ) : (
+                <>
+                  {sharedData.folders.length > 0 && (
+                    <>
+                      <h3 className="text-sm font-semibold">Folder</h3>
+                      <ul className="mt-2 space-y-1.5">
+                        {sharedData.folders.map((folder) => (
+                          <li
+                            key={folder.id}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">
+                                {folder.name}
+                              </span>
+                              <span className={`block ${subText}`}>
+                                {folder.count?.files ?? 0} berkas · dari{" "}
+                                {sharedByLabel(folder.share)} ·{" "}
+                                {permLabel(folder.share?.permission)}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              className={`${btnGlass} shrink-0`}
+                              onClick={() => handleDownloadSharedFolder(folder)}
+                              disabled={!!busy || !!sharedBusyId}
+                            >
+                              {sharedBusyId === folder.id
+                                ? "Mengunduh…"
+                                : "Unduh folder"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {sharedData.files.length > 0 && (
+                    <>
+                      <h3 className="mt-4 text-sm font-semibold">Berkas</h3>
+                      <ul className="mt-2 space-y-1.5">
+                        {sharedData.files.map((file) => (
+                          <li
+                            key={file.id}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-2.5 backdrop-blur-md"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">
+                                {file.name}
+                              </span>
+                              <span className={`block ${subText}`}>
+                                {formatBytes(file.file_size)} · dari{" "}
+                                {sharedByLabel(file.share)} ·{" "}
+                                {permLabel(file.share?.permission)}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              className={`${btnGlass} shrink-0`}
+                              onClick={() => handleDownloadSharedFile(file)}
+                              disabled={!!busy || !!sharedBusyId}
+                            >
+                              {sharedBusyId === file.id
+                                ? "Mengunduh…"
+                                : "Unduh salinan"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
           </>
         )}
 

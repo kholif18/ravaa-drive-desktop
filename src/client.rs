@@ -238,6 +238,102 @@ pub struct FileVersionsResponse {
     pub can_delete_versions: bool,
 }
 
+/// Statistik penyimpanan akun dari `GET /api/files/storage-stats`.
+/// Server menghitungnya **live** dari berkas aktif + versi — kolom
+/// `User.storageUsed` tidak pernah diperbarui saat upload (quirk lama),
+/// jadi angka dari sini yang benar untuk meter kuota UI.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct StorageStats {
+    /// Total byte terpakai (berkas aktif + semua versinya).
+    #[serde(default, deserialize_with = "de_i64_lenient")]
+    pub used: i64,
+    /// Batas byte akun (fallback server 5 GiB bila kolom 0).
+    #[serde(default, deserialize_with = "de_i64_lenient")]
+    pub limit: i64,
+    /// Jumlah berkas aktif.
+    #[serde(rename = "totalFiles", default)]
+    pub total_files: i64,
+}
+
+/// Pengguna yang membagikan item (enrichment `share.sharedBy`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct SharedBy {
+    /// ID pengguna pemilik.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Nama lengkap pemilik.
+    #[serde(rename = "fullName", default)]
+    pub full_name: Option<String>,
+    /// Email pemilik.
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+/// Metadata share per item (`share` pada respons shared).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct ShareMeta {
+    /// ID baris share.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Izin: `view` / `edit` (apa adanya dari server).
+    #[serde(default)]
+    pub permission: Option<String>,
+    /// Waktu share dibuat (ISO).
+    #[serde(rename = "createdAt", default)]
+    pub created_at: Option<String>,
+    /// Siapa yang membagikan.
+    #[serde(rename = "sharedBy", default)]
+    pub shared_by: Option<SharedBy>,
+}
+
+/// Satu berkas pada "Dibagikan ke saya" (file_json + metadata share).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct SharedFile {
+    /// Metadata berkas itu sendiri.
+    #[serde(flatten)]
+    pub file: RemoteFile,
+    /// Metadata share-nya.
+    #[serde(default)]
+    pub share: Option<ShareMeta>,
+}
+
+/// Hitungan isi folder pada respons shared (`_count`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct SharedFolderCount {
+    /// Jumlah berkas langsung (non-trashed) di dalamnya.
+    #[serde(default)]
+    pub files: i64,
+}
+
+/// Satu folder pada "Dibagikan ke saya".
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct SharedFolder {
+    /// ID folder.
+    pub id: String,
+    /// Nama folder.
+    pub name: String,
+    /// Waktu dibuat (ISO).
+    #[serde(rename = "createdAt", default)]
+    pub created_at: Option<String>,
+    /// Jumlah berkas langsung di dalamnya.
+    #[serde(rename = "_count", default)]
+    pub count: Option<SharedFolderCount>,
+    /// Metadata share-nya.
+    #[serde(default)]
+    pub share: Option<ShareMeta>,
+}
+
+/// Respons `GET /api/files/shared`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct SharedWithMe {
+    /// Berkas yang dibagikan langsung (di luar folder-share agar tidak dobel).
+    #[serde(default)]
+    pub files: Vec<SharedFile>,
+    /// Folder yang dibagikan.
+    #[serde(default)]
+    pub folders: Vec<SharedFolder>,
+}
+
 /// Hasil `POST /api/files/bulk-move`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BulkMoveResult {
@@ -742,6 +838,39 @@ impl ServerClient {
             .map_err(|e| ClientError::Malformed(format!("bentuk data file upload: {e}")))
     }
 
+    /// Berkas & folder yang dibagikan kepadaku: `GET /api/files/shared`.
+    pub async fn list_shared_with_me(&self) -> Result<SharedWithMe, ClientError> {
+        let data = self.get_data("/api/files/shared").await?;
+        serde_json::from_value(data)
+            .map_err(|e| ClientError::Malformed(format!("bentuk data shared-with-me: {e}")))
+    }
+
+    /// Bagikan item ke pengguna lain: `POST /api/files/bulk-share`
+    /// `{ids, email, permission}`. Dipakai test & fondasi My Shares.
+    pub async fn bulk_share(
+        &self,
+        ids: &[String],
+        email: &str,
+        permission: &str,
+    ) -> Result<(), ClientError> {
+        let resp = self
+            .http
+            .post(self.url("/api/files/bulk-share"))
+            .bearer_auth(&self.token)
+            .json(&json!({ "ids": ids, "email": email, "permission": permission }))
+            .send()
+            .await?;
+        parse_envelope(resp).await?;
+        Ok(())
+    }
+
+    /// Statistik penyimpanan akun: `GET /api/files/storage-stats`.
+    pub async fn storage_stats(&self) -> Result<StorageStats, ClientError> {
+        let data = self.get_data("/api/files/storage-stats").await?;
+        serde_json::from_value(data)
+            .map_err(|e| ClientError::Malformed(format!("bentuk data storage-stats: {e}")))
+    }
+
     /// Daftar versi satu file: `GET /api/files/{id}/versions`.
     pub async fn list_versions(&self, file_id: &str) -> Result<FileVersionsResponse, ClientError> {
         let data = self
@@ -1157,6 +1286,72 @@ mod tests {
             Some("2026-12-30T09:00:00.000Z")
         );
         assert!(resp.can_delete_versions);
+    }
+
+    #[test]
+    fn parse_storage_stats_number_dan_string() {
+        // Server mengirim number (json_number), tapi deserializer kita
+        // juga menerima string BigInt bila suatu saat berubah.
+        let by_number: StorageStats = serde_json::from_value(
+            serde_json::json!({"used": 12345, "limit": 5368709120_i64, "totalFiles": 7}),
+        )
+        .expect("parse number");
+        assert_eq!(by_number.used, 12345);
+        assert_eq!(by_number.limit, 5_368_709_120);
+        assert_eq!(by_number.total_files, 7);
+        let by_string: StorageStats = serde_json::from_value(
+            serde_json::json!({"used": "999", "limit": "1024", "totalFiles": 1}),
+        )
+        .expect("parse string");
+        assert_eq!(by_string.used, 999);
+    }
+
+    #[test]
+    fn parse_shared_with_me_dari_server() {
+        // Bentuk persis respons server: files = file_json + share,
+        // folders = {id,name,createdAt,_count,share}.
+        let value = serde_json::json!({
+            "files": [{
+                "id": "f1", "name": "laporan.txt", "folderId": "d1",
+                "ownerId": "u2", "filePath": "x", "storageLocation": null,
+                "mimeType": "text/plain", "fileSize": "42", "isStarred": false,
+                "isTrashed": false, "contentHash": null,
+                "createdAt": "2026-12-30T09:00:00.000Z", "updatedAt": "2026-12-30T09:00:00.000Z",
+                "share": {
+                    "id": "s1", "permission": "view",
+                    "createdAt": "2026-12-30T10:00:00.000Z",
+                    "sharedBy": {"id": "u2", "fullName": "Dua", "email": "dua@contoh.id"},
+                    "sharedWithGroupId": null
+                }
+            }],
+            "folders": [{
+                "id": "d9", "name": "Tim", "createdAt": "2026-12-29T09:00:00.000Z",
+                "_count": {"files": 3, "children": 0},
+                "share": {"id": "s2", "permission": "edit", "createdAt": "2026-12-29T10:00:00.000Z",
+                          "sharedBy": {"id": "u2", "fullName": "Dua", "email": null}, "sharedWithGroupId": null}
+            }]
+        });
+        let resp: SharedWithMe = serde_json::from_value(value).expect("parse shared");
+        assert_eq!(resp.files.len(), 1);
+        assert_eq!(resp.files[0].file.name, "laporan.txt");
+        assert_eq!(resp.files[0].file.file_size, 42);
+        assert_eq!(
+            resp.files[0]
+                .share
+                .as_ref()
+                .and_then(|s| s.permission.as_deref()),
+            Some("view")
+        );
+        assert_eq!(
+            resp.files[0]
+                .share
+                .as_ref()
+                .and_then(|s| s.shared_by.as_ref())
+                .and_then(|b| b.email.as_deref()),
+            Some("dua@contoh.id")
+        );
+        assert_eq!(resp.folders.len(), 1);
+        assert_eq!(resp.folders[0].count.as_ref().map(|c| c.files), Some(3));
     }
 
     #[test]

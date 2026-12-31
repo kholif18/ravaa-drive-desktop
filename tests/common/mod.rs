@@ -24,6 +24,9 @@ use std::time::{Duration, Instant};
 /// Email user fixture yang dibuat `create-admin`.
 pub const FIXTURE_EMAIL: &str = "desktop-fixture@example.test";
 const FIXTURE_PASSWORD: &str = "fixture-pass-123";
+/// Pengguna kedua (penerima share) untuk skenario Shared With Me.
+pub const SECOND_EMAIL: &str = "teman-fixture@example.test";
+const SECOND_PASSWORD: &str = "teman-pass-123";
 const JWT_SECRET: &str = "fixture-desktop-secret-0123456789";
 
 /// Server binary fixture; `None` ⇒ test skip.
@@ -143,6 +146,7 @@ pub struct Fixture {
     dir: tempfile::TempDir,
     base_url: String,
     client: ServerClient,
+    second_client: ServerClient,
     token: String,
     proc: ServerProc,
     child: Option<ServerChild>,
@@ -164,6 +168,12 @@ impl Fixture {
     #[allow(dead_code)] // tak dipakai semua target test (m6 memakai token service)
     pub fn client(&self) -> &ServerClient {
         &self.client
+    }
+
+    /// Client pengguna kedua (penerima share pada skenario M7).
+    #[allow(dead_code)] // hanya dipakai target m7
+    pub fn second_client(&self) -> &ServerClient {
+        &self.second_client
     }
 
     /// Token fixture mentah (untuk membangun SyncService/client kedua).
@@ -225,6 +235,23 @@ pub async fn start_fixture() -> Option<Fixture> {
         String::from_utf8_lossy(&created.stderr)
     );
 
+    // Pengguna kedua sebagai penerima share (skenario Shared With Me).
+    let mut create2 = Command::new(&binary);
+    create2
+        .arg("create-user")
+        .arg(SECOND_EMAIL)
+        .arg(SECOND_PASSWORD)
+        .arg("Teman Uji")
+        .current_dir(&root);
+    apply_env(&mut create2, &env);
+    let created2 = create2.output().expect("jalankan create-user kedua");
+    assert!(
+        created2.status.success(),
+        "create-user kedua gagal: {}\n{}",
+        String::from_utf8_lossy(&created2.stdout),
+        String::from_utf8_lossy(&created2.stderr)
+    );
+
     let proc = ServerProc {
         binary: binary.clone(),
         root: root.clone(),
@@ -248,11 +275,21 @@ pub async fn start_fixture() -> Option<Fixture> {
     );
     let token = login.token.clone();
     let client = ServerClient::new(&base_url, &login.token).expect("client fixture");
+    let second_login = ServerClient::mobile_login(
+        &base_url,
+        SECOND_EMAIL,
+        SECOND_PASSWORD,
+        "Desktop Fixture Kedua",
+    )
+    .await
+    .expect("mobile-login pengguna kedua");
+    let second_client = ServerClient::new(&base_url, &second_login.token).expect("client kedua");
 
     Some(Fixture {
         dir,
         base_url,
         client,
+        second_client,
         token,
         proc,
         child: Some(child),

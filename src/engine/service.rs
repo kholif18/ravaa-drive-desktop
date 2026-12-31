@@ -12,7 +12,9 @@
 //! Batas keras tetap sama: watcher/UI tidak menyentuh jaringan langsung;
 //! semua lewat antrean persisten di state DB.
 
-use crate::client::{ClientError, FileVersionsResponse, ServerClient, UserInfo};
+use crate::client::{
+    ClientError, FileVersionsResponse, ServerClient, SharedWithMe, StorageStats, UserInfo,
+};
 use crate::config::{DevConfig, TokenSource};
 use crate::engine::queue::Operation;
 use crate::engine::scan::{
@@ -183,6 +185,28 @@ pub struct ServiceStatus {
     pub recent_activity: Vec<crate::state::ActivityRecord>,
     /// Berkas tersinkron (untuk browser Riwayat versi di UI).
     pub files: Vec<SyncedFileItem>,
+}
+
+/// Direktori unduhan salinan shared: `$RAVA_DOWNLOADS_DIR/Ravaa` bila
+/// env diset (uji), selain itu `~/Downloads/Ravaa`. Di luar folder
+/// sinkron supaya salinan yang diunduh tidak ikut ter-upload/diff.
+fn downloads_dir() -> PathBuf {
+    if let Ok(override_dir) = std::env::var("RAVA_DOWNLOADS_DIR") {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return crate::config::expand_home(std::path::Path::new(trimmed)).join("Ravaa");
+        }
+    }
+    crate::config::expand_home(std::path::Path::new("~/Downloads")).join("Ravaa")
+}
+
+/// Nama berkas aman dari nama server (leaf saja, fallback bila kosong).
+fn safe_leaf_name(name: &str) -> String {
+    std::path::Path::new(name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "tanpa-nama".to_string())
 }
 
 /// Service engine yang dipegang UI/Tauri sebagai managed state.
@@ -468,6 +492,16 @@ impl SyncService {
         let root = self.config_snapshot().sync_root;
         crate::bookmarks::pin_to_file_manager_sidebar(&root)
             .map_err(|e| ServiceError::Message(e.to_string()))
+    }
+
+    /// Statistik penyimpanan akun (terpakai/total dihitung live server).
+    pub async fn storage_stats(&self) -> Result<StorageStats, ServiceError> {
+        let client = self.require_client()?;
+        let server_url = self.config_snapshot().server_url;
+        client
+            .storage_stats()
+            .await
+            .map_err(|e| map_client_error(e, &server_url))
     }
 
     /// Uji koneksi/token saat ini (`GET /api/auth/me`).
@@ -764,6 +798,125 @@ impl SyncService {
             epoch_now_secs(),
         );
         Ok(candidate)
+    }
+
+    /// Daftar "Dibagikan ke saya" dari server (berkas + folder).
+    pub async fn list_shared_with_me(&self) -> Result<SharedWithMe, ServiceError> {
+        let client = self.require_client()?;
+        let server_url = self.config_snapshot().server_url;
+        client
+            .list_shared_with_me()
+            .await
+            .map_err(|e| map_client_error(e, &server_url))
+    }
+
+    /// Unduh satu berkas shared sebagai salinan lokal di
+    /// `~/Downloads/Ravaa/<nama>`. Tidak mengubah server maupun
+    /// folder sinkron. Mengembalikan path absolut salinannya.
+    pub async fn download_shared_file(
+        &self,
+        file_id: &str,
+        filename: &str,
+    ) -> Result<String, ServiceError> {
+        let client = self.require_client()?;
+        let server_url = self.config_snapshot().server_url;
+        let dir = downloads_dir();
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| {
+            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dir.display()))
+        })?;
+        let leaf = safe_leaf_name(filename);
+        let (stem, ext) = match leaf.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+                (stem.to_string(), Some(ext.to_string()))
+            }
+            _ => (leaf.clone(), None),
+        };
+        let mut candidate = leaf.clone();
+        let mut n = 2_u32;
+        while dir.join(&candidate).exists() {
+            candidate = match &ext {
+                Some(ext) => format!("{stem} ({n}).{ext}"),
+                None => format!("{stem} ({n})"),
+            };
+            n += 1;
+        }
+        let dest = dir.join(&candidate);
+        client
+            .download_raw_to_file(file_id, &dest, 0)
+            .await
+            .map_err(|e| map_client_error(e, &server_url))?;
+        let _ = self.state.log_activity(
+            "download_shared",
+            &leaf,
+            &format!("unduh shared ke {}", dest.display()),
+            epoch_now_secs(),
+        );
+        Ok(dest.display().to_string())
+    }
+
+    /// Unduh rekursif satu folder shared ke `~/Downloads/Ravaa/<nama>/`.
+    /// Mengembalikan path absolut folder tujuan.
+    pub async fn download_shared_folder(
+        &self,
+        folder_id: &str,
+        name: &str,
+    ) -> Result<String, ServiceError> {
+        let client = self.require_client()?;
+        let server_url = self.config_snapshot().server_url;
+        let dir = downloads_dir();
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| {
+            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dir.display()))
+        })?;
+        let leaf = safe_leaf_name(name);
+        let mut dest = dir.join(&leaf);
+        let mut n = 2_u32;
+        while dest.exists() {
+            dest = dir.join(format!("{leaf} ({n})"));
+            n += 1;
+        }
+        let count = Self::download_folder_recursive(&client, &server_url, folder_id, &dest).await?;
+        let _ = self.state.log_activity(
+            "download_shared_folder",
+            &leaf,
+            &format!("unduh folder shared ke {} ({count} berkas)", dest.display()),
+            epoch_now_secs(),
+        );
+        Ok(dest.display().to_string())
+    }
+
+    /// Unduh rekursif isi satu folder server ke direktori lokal.
+    async fn download_folder_recursive(
+        client: &ServerClient,
+        server_url: &str,
+        folder_id: &str,
+        dest_dir: &std::path::Path,
+    ) -> Result<u64, ServiceError> {
+        tokio::fs::create_dir_all(dest_dir).await.map_err(|e| {
+            ServiceError::Message(format!("Tidak bisa membuat {}: {e}", dest_dir.display()))
+        })?;
+        let listing = client
+            .list_folder_all(Some(folder_id))
+            .await
+            .map_err(|e| map_client_error(e, server_url))?;
+        let mut count: u64 = 0;
+        for file in &listing.files {
+            let dest = dest_dir.join(safe_leaf_name(&file.name));
+            client
+                .download_raw_to_file(&file.id, &dest, 0)
+                .await
+                .map_err(|e| map_client_error(e, server_url))?;
+            count += 1;
+        }
+        for sub in &listing.folders {
+            count += Box::pin(Self::download_folder_recursive(
+                client,
+                server_url,
+                &sub.id,
+                &dest_dir.join(safe_leaf_name(&sub.name)),
+            ))
+            .await?;
+        }
+        Ok(count)
     }
 
     /// Jalankan satu siklus sync penuh sekarang.

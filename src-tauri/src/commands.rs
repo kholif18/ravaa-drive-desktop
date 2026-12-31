@@ -7,7 +7,7 @@
 //! Tidak ada perintah yang mengembalikan token ke frontend.
 
 use ravaa_drive_desktop::autostart;
-use ravaa_drive_desktop::client::{FileVersionsResponse, UserInfo};
+use ravaa_drive_desktop::client::{FileVersionsResponse, SharedWithMe, StorageStats, UserInfo};
 use ravaa_drive_desktop::engine::service::{ConflictChoice, ServiceStatus, SyncService};
 use ravaa_drive_desktop::engine::sync::{QueueExecutionReport, SyncReport};
 use ravaa_drive_desktop::token_store;
@@ -149,6 +149,48 @@ pub async fn login(
 #[tauri::command]
 pub fn pin_to_sidebar(state: tauri::State<'_, Arc<SyncService>>) -> Result<bool, String> {
     state.pin_sync_root_to_sidebar().map_err(|e| e.to_string())
+}
+
+/// Statistik penyimpanan akun (meter kuota di sidebar UI).
+#[tauri::command]
+pub async fn get_storage_stats(
+    state: tauri::State<'_, Arc<SyncService>>,
+) -> Result<StorageStats, String> {
+    state.storage_stats().await.map_err(|e| e.to_string())
+}
+
+/// Daftar "Dibagikan ke saya" dari server (tab Dibagikan).
+#[tauri::command]
+pub async fn get_shared_with_me(
+    state: tauri::State<'_, Arc<SyncService>>,
+) -> Result<SharedWithMe, String> {
+    state.list_shared_with_me().await.map_err(|e| e.to_string())
+}
+
+/// Unduh salinan satu berkas shared ke ~/Downloads/Ravaa.
+#[tauri::command]
+pub async fn download_shared_file(
+    state: tauri::State<'_, Arc<SyncService>>,
+    file_id: String,
+    filename: String,
+) -> Result<String, String> {
+    state
+        .download_shared_file(&file_id, &filename)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Unduh rekursif satu folder shared ke ~/Downloads/Ravaa.
+#[tauri::command]
+pub async fn download_shared_folder(
+    state: tauri::State<'_, Arc<SyncService>>,
+    folder_id: String,
+    name: String,
+) -> Result<String, String> {
+    state
+        .download_shared_folder(&folder_id, &name)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Daftar versi server untuk satu berkas tersinkron (tab Riwayat).
