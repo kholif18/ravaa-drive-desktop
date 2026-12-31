@@ -10,15 +10,15 @@ import { open } from "@tauri-apps/plugin-dialog";
 // mengembalikan token ke frontend.
 
 const glassPanel =
-  "rounded-3xl border border-white/25 bg-white/[0.13] p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl";
+  "rounded-2xl border border-white/[0.06] bg-white/[0.04] p-5 shadow-lg backdrop-blur-md";
 const btnPrimary =
-  "rounded-2xl bg-gradient-to-r from-sky-400 to-violet-500 px-4 py-2 font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
+  "rounded-xl bg-[#3b82f6] px-4 py-2 font-semibold text-white shadow-lg shadow-black/30 transition hover:bg-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
 const btnGlass =
-  "rounded-xl border border-white/20 bg-white/10 px-4 py-2 font-medium text-slate-100 backdrop-blur transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40";
+  "rounded-xl border border-white/[0.06] bg-white/[0.04] px-4 py-2 font-medium text-[#ededed] backdrop-blur-md transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "w-full rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 backdrop-blur transition focus:border-sky-300/60 focus:outline-none focus:ring-2 focus:ring-sky-400/30";
-const labelCls = "mb-1.5 block text-sm font-medium text-slate-200";
-const subText = "text-xs text-slate-400";
+  "w-full rounded-xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-2.5 text-sm text-[#ededed] placeholder:text-[#a1a1aa] backdrop-blur-md transition focus:border-[#3b82f6]/60 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/25";
+const labelCls = "mb-1.5 block text-sm font-medium text-[#ededed]";
+const subText = "text-xs text-[#a1a1aa]";
 
 function formatRetry(epochSecs) {
   if (epochSecs == null) return "segera";
@@ -310,19 +310,19 @@ export default function App() {
     ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]"
     : meError
       ? "bg-red-400 shadow-[0_0_10px_rgba(248,113,113,0.9)]"
-      : "bg-slate-400";
+      : "bg-zinc-500";
 
   return (
-    <div className="flex min-h-screen text-slate-100">
+    <div className="flex min-h-screen text-[#ededed]">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
-      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/15 bg-slate-950/80 p-5 backdrop-blur-2xl">
+      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/[0.06] bg-[#0A0A0A]/80 p-5 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-400 to-violet-500 text-xl font-black text-white shadow-lg shadow-sky-950/50">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#2563eb] text-xl font-black text-white shadow-lg shadow-black/40">
             R
           </div>
           <div className="min-w-0">
             <div className="truncate font-bold">Ravaa Drive</div>
-            <div className="truncate text-xs text-slate-400">
+            <div className="truncate text-xs text-[#a1a1aa]">
               {pubConfig?.server_url ?? "…"}
             </div>
           </div>
@@ -337,8 +337,8 @@ export default function App() {
                 onClick={() => setView(item.id)}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
                   active
-                    ? "border border-white/20 bg-white/15 shadow-lg shadow-black/20"
-                    : "border border-transparent text-slate-300 hover:bg-white/5"
+                    ? "border border-white/[0.06] bg-white/[0.06] shadow-lg shadow-black/20"
+                    : "border border-transparent text-[#a1a1aa] hover:bg-white/[0.04]"
                 }`}
               >
                 {item.label}
@@ -352,22 +352,22 @@ export default function App() {
           })}
         </nav>
 
-        <div className="mt-auto rounded-2xl border border-white/10 bg-black/20 p-3.5 backdrop-blur">
+        <div className="mt-auto rounded-2xl border border-white/[0.06] bg-white/[0.04] p-3.5 backdrop-blur-md">
           <div className="flex items-center gap-2 text-sm font-medium">
             <span className={`h-2.5 w-2.5 rounded-full ${connDot}`} />
             {connected ? "Terhubung" : meError ? "Offline / token ditolak" : "Memeriksa…"}
           </div>
-          <div className="mt-1 truncate text-xs text-slate-400">
+          <div className="mt-1 truncate text-xs text-[#a1a1aa]">
             {me ? me.email : meError || "belum dicek"}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs text-[#a1a1aa]">
             token: {pubConfig?.token_source ?? "…"}
           </div>
         </div>
       </aside>
 
       {/* ── Konten utama: solid gelap (transparansi hanya sidebar) ── */}
-      <div className="flex-1 bg-slate-950/90 shadow-[inset_1px_0_0_rgba(255,255,255,0.08)]">
+      <div className="flex-1">
       <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-8">
         {notice && (
           <div
@@ -385,7 +385,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-3xl font-bold tracking-tight">Status sinkronisasi</h1>
-              <p className="mt-1 text-sm text-slate-300">
+              <p className="mt-1 text-sm text-zinc-300">
                 {pubConfig
                   ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
                   : "Memuat konfigurasi…"}
@@ -394,7 +394,7 @@ export default function App() {
 
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   Koneksi
                 </div>
                 <div className="mt-1 font-semibold">
@@ -405,7 +405,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   Status
                 </div>
                 <div className="mt-1 font-semibold">{paused ? "Dijeda" : "Aktif"}</div>
@@ -416,7 +416,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   Antrean
                 </div>
                 <div className="mt-1 font-semibold">{queue.length} operasi</div>
@@ -425,7 +425,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
                   Konflik
                 </div>
                 <div className="mt-1 font-semibold">{conflicts.length} konflik</div>
@@ -472,7 +472,7 @@ export default function App() {
             </section>
 
             {status?.paused_prefixes?.length > 0 && (
-              <section className="rounded-2xl border border-white/15 bg-white/[0.07] p-4 text-sm text-slate-300 backdrop-blur-xl">
+              <section className="rounded-2xl border border-white/[0.06] bg-white/[0.04] p-4 text-sm text-zinc-300 backdrop-blur-md">
                 <span className="font-medium text-white">Folder dijeda sinkron:</span>{" "}
                 {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
                 Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
@@ -504,10 +504,10 @@ export default function App() {
               )}
             </section>
 
-            <footer className="text-xs text-slate-400">
+            <footer className="text-xs text-[#a1a1aa]">
               Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
               pengendali — engine sync yang sama dengan CLI{" "}
-              <code className="text-slate-300">ravaa-drive-desktop sync</code>.
+              <code className="text-zinc-300">ravaa-drive-desktop sync</code>.
             </footer>
           </>
         )}
@@ -516,7 +516,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-3xl font-bold tracking-tight">Konflik</h1>
-              <p className="mt-1 text-sm text-slate-300">
+              <p className="mt-1 text-sm text-zinc-300">
                 Kedua versi dipertahankan apa adanya sampai kamu memilih — tidak ada yang
                 ditimpa diam-diam.
               </p>
@@ -524,7 +524,7 @@ export default function App() {
 
             {conflicts.length === 0 ? (
               <section className={glassPanel}>
-                <div className="text-sm text-slate-300">
+                <div className="text-sm text-zinc-300">
                   Tidak ada konflik — semua versi di kedua sisi selaras.
                 </div>
               </section>
@@ -587,7 +587,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-3xl font-bold tracking-tight">Pengaturan</h1>
-              <p className="mt-1 text-sm text-slate-300">
+              <p className="mt-1 text-sm text-zinc-300">
                 Masuk dengan akunmu — token perangkat dibuat otomatis dan hanya disimpan di
                 keyring OS.
               </p>
@@ -735,7 +735,7 @@ export default function App() {
                 <label className="flex items-center gap-2 text-sm text-slate-200">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-sky-400"
+                    className="h-4 w-4 accent-[#3b82f6]"
                     checked={autostart ?? false}
                     onChange={handleAutostartChange}
                     disabled={busy === "autostart"}

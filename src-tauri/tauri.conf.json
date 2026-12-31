@@ -17,12 +17,7 @@
         "height": 640,
         "minWidth": 640,
         "minHeight": 480,
-        "resizable": true,
-        "transparent": true,
-        "windowEffects": {
-          "effects": ["acrylic", "sidebar"],
-          "state": "active"
-        }
+        "resizable": true
       }
     ],
     "security": {
