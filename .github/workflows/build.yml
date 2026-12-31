@@ -79,6 +79,13 @@ jobs:
       - name: Build Tauri bundle
         shell: bash
         working-directory: src-tauri
+        env:
+          # Tanda tangan updater (plugin-updater memverifikasi dengan
+          # pubkey di tauri.conf.json). Tanpa env ini bundle tetap jadi
+          # tetapi tanpa artefak .sig/latest.json yang bisa dipakai
+          # aplikasi untuk memperbarui diri.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ../ui/node_modules/.bin/tauri build
 
       # Hanya artefak bundle jadi — bukan seluruh folder bundle/**
@@ -94,6 +101,8 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*.exe
+            target/release/bundle/**/*.sig
+            target/release/bundle/**/latest.json
           if-no-files-found: warn
 
   # Penerbitan GitHub Release dipisah jadi satu job yang jalan
@@ -109,8 +118,27 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: ravaa-drive-desktop-*
-          merge-multiple: true
           path: release-assets
+
+      # Tiap OS menghasilkan latest.json sendiri (platform-nya masing-
+      # masing); endpoint updater aplikasi membaca SATU latest.json
+      # dari Release — gabungkan platforms dari semua artefak.
+      - name: Merge latest.json artifacts
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          merged = None
+          for path in sorted(glob.glob("release-assets/**/latest.json", recursive=True)):
+              data = json.load(open(path))
+              if merged is None:
+                  merged = data
+              else:
+                  merged.setdefault("platforms", {}).update(data.get("platforms", {}))
+          if merged:
+              with open("release-assets/latest.json", "w") as fh:
+                  json.dump(merged, fh, indent=2)
+              print("platforms:", sorted(merged.get("platforms", {})))
+          PY
 
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -121,4 +149,6 @@ jobs:
             release-assets/**/*.AppImage
             release-assets/**/*.msi
             release-assets/**/*.exe
+            release-assets/**/*.sig
+            release-assets/latest.json
           overwrite_files: true

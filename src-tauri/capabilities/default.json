@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Izin minimal UI Ravaa Drive Desktop: core window + dialog pemilih folder native.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-ask",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

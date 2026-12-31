@@ -1,6 +1,6 @@
 [package]
 name = "ravaa-drive-desktop-tauri"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Ravaa Drive Desktop — shell UI Tauri tipis di atas library engine"
 license = "MIT"
@@ -21,6 +21,10 @@ tauri-plugin-dialog = "2"
 # Satu instance saja: klik kedua pada aplikasi memfokuskan jendela
 # yang sudah terbuka (watcher ganda tidak pernah berebut state DB).
 tauri-plugin-single-instance = "2"
+# Pembaruan mandiri dari GitHub Releases (latest.json + tanda
+# tangan minisign) — dirilis lewat CI, bukan dari branch main.
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Engine yang sama persis dengan CLI Milestone 1 — UI tidak punya

@@ -110,6 +110,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(service)
         // Tutup jendela hanya menyembunyikannya ke tray — aplikasi tetap
         // hidup di latar (sync dari menu tray tetap bisa). Keluar

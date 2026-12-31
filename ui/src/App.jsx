@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, ask } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
+import { check } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import logoUrl from "./assets/logo.png";
 
 // UI Milestone 5+: glassmorphism gelap + sidebar navigasi.
@@ -11,15 +14,15 @@ import logoUrl from "./assets/logo.png";
 // mengembalikan token ke frontend.
 
 const glassPanel =
-  "rounded-2xl border border-white/[0.06] bg-white/[0.04] p-4 shadow-lg backdrop-blur-md";
+  "glass-panel rounded-2xl p-4";
 const btnPrimary =
-  "rounded-xl bg-[#3b82f6] px-3.5 py-1.5 text-sm font-semibold text-white shadow-lg shadow-black/30 transition hover:bg-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
+  "btn-accent rounded-xl px-3.5 py-1.5 text-sm font-semibold shadow-lg shadow-black/30 transition disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
 const btnGlass =
-  "rounded-xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-1.5 text-sm font-medium text-[#ededed] backdrop-blur-md transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
+  "btn-glass rounded-xl px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "w-full rounded-xl border border-white/[0.06] bg-white/[0.04] px-3 py-2 text-sm text-[#ededed] placeholder:text-[#a1a1aa] backdrop-blur-md transition focus:border-[#3b82f6]/60 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/25";
-const labelCls = "mb-1.5 block text-sm font-medium text-[#ededed]";
-const subText = "text-xs text-[#a1a1aa]";
+  "input-glass w-full rounded-xl px-3 py-2 text-sm transition";
+const labelCls = "mb-1.5 block text-sm font-medium";
+const subText = "text-xs muted-text";
 
 function formatRetry(epochSecs) {
   if (epochSecs == null) return "segera";
@@ -34,6 +37,50 @@ function formatSyncTime(epochSecs) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function SunIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.78 6.34-1.41 1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3a6.364 6.364 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  );
 }
 
 function EyeIcon() {
@@ -104,7 +151,7 @@ function PasswordInput({
         onClick={onToggle}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         title={visible ? "Sembunyikan password" : "Tampilkan password"}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#a1a1aa] transition hover:bg-white/10 hover:text-white"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 muted-text transition hover:bg-white/10 hover:text-white"
       >
         {visible ? <EyeOffIcon /> : <EyeIcon />}
       </button>
@@ -132,6 +179,14 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showToken, setShowToken] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("ravaa-theme") || "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const [appVersion, setAppVersion] = useState("");
   const [selectiveText, setSelectiveText] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -175,6 +230,23 @@ export default function App() {
     loadAll();
     testConnection();
   }, [loadAll, testConnection]);
+
+  // Tema gelap/terang ala Ravaa Drive web: disimpan lokal, diterapkan
+  // sebagai data-theme di <html> (variabel CSS di index.css).
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("ravaa-theme", theme);
+    } catch {
+      // penyimpanan lokal tidak tersedia — tema tetap jalan sesi ini
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    getVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion("0.1.1"));
+  }, []);
 
   // Segarkan kartu status & koneksi secara berkala — daemon watcher
   // di background (backend) bisa mengubah antrean/entri tanpa
@@ -417,6 +489,63 @@ export default function App() {
     }
   }
 
+  async function handleCheckUpdate() {
+    setBusy("update");
+    setNotice(null);
+    try {
+      const update = await check();
+      if (!update) {
+        setNotice({
+          type: "ok",
+          text: `Sudah memakai versi terbaru (v${appVersion || "…"}).`,
+        });
+        return;
+      }
+      const yes = await ask(
+        `Versi ${update.version} tersedia (sekarang v${update.currentVersion}). Unduh dan pasang sekarang? Aplikasi akan restart setelah terpasang.`,
+        {
+          title: "Pembaruhan tersedia",
+          kind: "info",
+          okLabel: "Unduh & pasang",
+          cancelLabel: "Nanti",
+        }
+      );
+      if (!yes) {
+        setNotice({
+          type: "ok",
+          text: `Pembaruhan ${update.version} ditunda — periksa lagi kapan saja dari menu ini.`,
+        });
+        return;
+      }
+      let downloaded = 0;
+      let total = 0;
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength ?? 0;
+          setNotice({ type: "ok", text: "Mengunduh pembaruhan…" });
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          if (total > 0) {
+            setNotice({
+              type: "ok",
+              text: `Mengunduh pembaruhan… ${Math.round((downloaded / total) * 100)}%`,
+            });
+          }
+        } else if (event.event === "Finished") {
+          setNotice({ type: "ok", text: "Pembaruhan terpasang — memulai ulang aplikasi…" });
+        }
+      });
+      await relaunch();
+    } catch (e) {
+      setNotice({
+        type: "error",
+        text: `Gagal memeriksa pembaruhan: ${e} (butuh koneksi internet; pembaruhan resmi hanya dari GitHub Release repo ini)`,
+      });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function handleOpenFolder() {
     try {
       await invoke("open_sync_root");
@@ -436,9 +565,9 @@ export default function App() {
       : "bg-zinc-500";
 
   return (
-    <div className="flex min-h-screen text-[#ededed]">
+    <div className="flex min-h-screen">
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
-      <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-4 border-r border-white/[0.06] bg-[#0A0A0A]/80 p-4 backdrop-blur-md">
+      <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-4 glass-strong border-r p-4">
         <div className="flex items-center gap-3">
           <img
             src={logoUrl}
@@ -447,7 +576,7 @@ export default function App() {
           />
           <div className="min-w-0">
             <div className="truncate font-bold">Ravaa Drive</div>
-            <div className="truncate text-xs text-[#a1a1aa]">
+            <div className="truncate text-xs muted-text">
               {pubConfig?.server_url ?? "…"}
             </div>
           </div>
@@ -462,8 +591,8 @@ export default function App() {
                 onClick={() => setView(item.id)}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
                   active
-                    ? "border border-white/[0.06] bg-white/[0.06] shadow-lg shadow-black/20"
-                    : "border border-transparent text-[#a1a1aa] hover:bg-white/[0.04]"
+                    ? "nav-item nav-item-active"
+                    : "nav-item"
                 }`}
               >
                 {item.label}
@@ -477,22 +606,37 @@ export default function App() {
           })}
         </nav>
 
-        <div className="mt-auto rounded-2xl border border-white/[0.06] bg-white/[0.04] p-3.5 backdrop-blur-md">
+        <div className="glass-panel mt-auto rounded-2xl p-3.5">
           <div className="flex items-center gap-2 text-sm font-medium">
             <span className={`h-2.5 w-2.5 rounded-full ${connDot}`} />
             {connected ? "Terhubung" : meError ? "Offline / token ditolak" : "Memeriksa…"}
           </div>
-          <div className="mt-1 truncate text-xs text-[#a1a1aa]">
+          <div className="mt-1 truncate text-xs muted-text">
             {me ? me.email : meError || "belum dicek"}
           </div>
-          <div className="mt-1 text-xs text-[#a1a1aa]">
+          <div className="mt-1 text-xs muted-text">
             token: {pubConfig?.token_source ?? "…"}
           </div>
           {status?.last_sync_at && (
-            <div className="mt-1 text-xs text-[#a1a1aa]">
+            <div className="mt-1 text-xs muted-text">
               terakhir sync {formatSyncTime(status.last_sync_at)}
             </div>
           )}
+          <div
+            className="mt-2 flex items-center justify-between border-t pt-2"
+            style={{ borderColor: "var(--card-border)" }}
+          >
+            <span className="text-xs muted-text">v{appVersion || "…"}</span>
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              aria-label={theme === "dark" ? "Tema terang" : "Tema gelap"}
+              title={theme === "dark" ? "Tema terang" : "Tema gelap"}
+              className="btn-glass rounded-lg p-1.5"
+            >
+              {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -503,8 +647,8 @@ export default function App() {
           <div
             className={`flex items-start justify-between gap-3 ${
               notice.type === "error"
-                ? "rounded-2xl border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm text-red-100 backdrop-blur-xl"
-                : "rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm text-emerald-100 backdrop-blur-xl"
+                ? "rounded-2xl border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
+                : "rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm  backdrop-blur-xl"
             }`}
           >
             <span>{notice.text}</span>
@@ -523,7 +667,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Status sinkronisasi</h1>
-              <p className="mt-1 text-sm text-zinc-300">
+              <p className="mt-1 text-sm text-[var(--fg)]">
                 {pubConfig
                   ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
                   : "Memuat konfigurasi…"}
@@ -532,7 +676,7 @@ export default function App() {
 
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                <div className="text-xs font-semibold uppercase tracking-wider muted-text">
                   Koneksi
                 </div>
                 <div className="mt-1 font-semibold">
@@ -543,7 +687,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                <div className="text-xs font-semibold uppercase tracking-wider muted-text">
                   Status
                 </div>
                 <div className="mt-1 font-semibold">
@@ -562,7 +706,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                <div className="text-xs font-semibold uppercase tracking-wider muted-text">
                   Antrean
                 </div>
                 <div className="mt-1 font-semibold">{queue.length} operasi</div>
@@ -571,7 +715,7 @@ export default function App() {
                 </div>
               </div>
               <div className={glassPanel}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#a1a1aa]">
+                <div className="text-xs font-semibold uppercase tracking-wider muted-text">
                   Konflik
                 </div>
                 <div className="mt-1 font-semibold">{conflicts.length} konflik</div>
@@ -618,7 +762,7 @@ export default function App() {
             </section>
 
             {status?.paused_prefixes?.length > 0 && (
-              <section className="rounded-2xl border border-white/[0.06] bg-white/[0.04] p-4 text-sm text-zinc-300 backdrop-blur-md">
+              <section className="rounded-2xl border glass-panel p-4 text-sm">
                 <span className="font-medium text-white">Folder dijeda sinkron:</span>{" "}
                 {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
                 Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
@@ -650,10 +794,10 @@ export default function App() {
               )}
             </section>
 
-            <footer className="text-xs text-[#a1a1aa]">
+            <footer className="text-xs muted-text">
               Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
               pengendali — engine sync yang sama dengan CLI{" "}
-              <code className="text-zinc-300">ravaa-drive-desktop sync</code>.
+              <code className="text-[var(--fg)]">ravaa-drive-desktop sync</code>.
             </footer>
           </>
         )}
@@ -662,7 +806,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Konflik</h1>
-              <p className="mt-1 text-sm text-zinc-300">
+              <p className="mt-1 text-sm text-[var(--fg)]">
                 Kedua versi dipertahankan apa adanya sampai kamu memilih — tidak ada yang
                 ditimpa diam-diam.
               </p>
@@ -670,7 +814,7 @@ export default function App() {
 
             {conflicts.length === 0 ? (
               <section className={glassPanel}>
-                <div className="text-sm text-zinc-300">
+                <div className="text-sm text-[var(--fg)]">
                   Tidak ada konflik — semua versi di kedua sisi selaras.
                 </div>
               </section>
@@ -681,9 +825,9 @@ export default function App() {
                     key={conflict.path}
                     className="rounded-3xl border border-amber-200/25 bg-amber-400/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl"
                   >
-                    <div className="font-semibold text-amber-50">{conflict.path}</div>
+                    <div className="font-semibold text-[var(--fg)]">{conflict.path}</div>
                     {conflict.copy_path && (
-                      <div className="mt-1 text-xs text-amber-200/80">
+                      <div className="mt-1 text-xs muted-text">
                         Salinan versi lawan: {conflict.copy_path}
                       </div>
                     )}
@@ -733,7 +877,7 @@ export default function App() {
           <>
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Pengaturan</h1>
-              <p className="mt-1 text-sm text-zinc-300">
+              <p className="mt-1 text-sm text-[var(--fg)]">
                 Masuk dengan akunmu — token perangkat dibuat otomatis dan hanya disimpan di
                 keyring OS.
               </p>
@@ -901,7 +1045,7 @@ export default function App() {
                 <label className="flex items-center gap-2 text-sm text-slate-200">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-[#3b82f6]"
+                    className="h-4 w-4 accent-[var(--accent)]"
                     checked={autostart ?? false}
                     onChange={handleAutostartChange}
                     disabled={busy === "autostart"}
@@ -937,6 +1081,27 @@ export default function App() {
                   {busy === "save" ? "Menyimpan…" : "Simpan pengaturan"}
                 </button>
               </form>
+            </section>
+
+            <section className={glassPanel}>
+              <h2 className="font-semibold">Pembaruhan</h2>
+              <p className={`mt-1 ${subText}`}>
+                Versi terpasang: v{appVersion || "…"} · sumber pembaruhan: GitHub Releases
+                repo ini (tag v*), bukan branch main.
+              </p>
+              <button
+                type="button"
+                className={`${btnGlass} mt-3`}
+                onClick={handleCheckUpdate}
+                disabled={!!busy}
+              >
+                {busy === "update" ? "Memeriksa pembaruhan…" : "Periksa pembaruhan"}
+              </button>
+              <p className={`mt-2 ${subText}`}>
+                Windows & Linux AppImage bisa memperbarui diri langsung dari sini. Paket
+                Linux .deb/.rpm tidak bisa memperbarui diri sendiri — unduh paket terbaru
+                dari halaman Release bila ada versi baru.
+              </p>
             </section>
           </>
         )}
