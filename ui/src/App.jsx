@@ -187,6 +187,7 @@ export default function App() {
     }
   });
   const [appVersion, setAppVersion] = useState("");
+  const [updateNote, setUpdateNote] = useState("");
   const [selectiveText, setSelectiveText] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -245,8 +246,15 @@ export default function App() {
   useEffect(() => {
     getVersion()
       .then(setAppVersion)
-      .catch(() => setAppVersion("0.1.1"));
+      .catch(() => setAppVersion("0.1.3"));
   }, []);
+
+  // Catatan hasil cek pembaruhan di sebelah tombol hilang sendiri.
+  useEffect(() => {
+    if (!updateNote) return undefined;
+    const timer = setTimeout(() => setUpdateNote(""), 4000);
+    return () => clearTimeout(timer);
+  }, [updateNote]);
 
   // Segarkan kartu status & koneksi secara berkala — daemon watcher
   // di background (backend) bisa mengubah antrean/entri tanpa
@@ -492,13 +500,13 @@ export default function App() {
   async function handleCheckUpdate() {
     setBusy("update");
     setNotice(null);
+    setUpdateNote("");
     try {
       const update = await check();
       if (!update) {
-        setNotice({
-          type: "ok",
-          text: `Sudah memakai versi terbaru (v${appVersion || "…"}).`,
-        });
+        // Hasil "sudah terbaru" tampil di sebelah tombolnya sendiri
+        // lalu hilang otomatis — bukan banner besar di atas.
+        setUpdateNote(`✓ Sudah versi terbaru (v${appVersion || "…"})`);
         return;
       }
       const yes = await ask(
@@ -1096,14 +1104,21 @@ export default function App() {
               <p className={`mt-1 ${subText}`}>
                 Versi terpasang: v{appVersion || "…"}
               </p>
-              <button
-                type="button"
-                className={`${btnGlass} mt-3`}
-                onClick={handleCheckUpdate}
-                disabled={!!busy}
-              >
-                {busy === "update" ? "Memeriksa pembaruhan…" : "Periksa pembaruhan"}
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className={btnGlass}
+                  onClick={handleCheckUpdate}
+                  disabled={!!busy}
+                >
+                  {busy === "update" ? "Memeriksa pembaruhan…" : "Periksa pembaruhan"}
+                </button>
+                {updateNote && (
+                  <span className="text-sm font-medium text-emerald-400">
+                    {updateNote}
+                  </span>
+                )}
+              </div>
               <p className={`mt-2 ${subText}`}>
                 Windows & Linux AppImage bisa memperbarui diri langsung dari sini. Paket
                 Linux .deb/.rpm tidak bisa memperbarui diri sendiri — unduh paket terbaru
