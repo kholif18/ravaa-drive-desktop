@@ -102,6 +102,13 @@ pub fn run() {
     let service = Arc::new(SyncService::new(load_config()).expect("service engine gagal dibuat"));
 
     tauri::Builder::default()
+        // Plugin single-instance harus terdaftar pertama (syarat plugin ini).
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(service)
         // Tutup jendela hanya menyembunyikannya ke tray — aplikasi tetap
@@ -233,6 +240,23 @@ pub fn run() {
             }
             tray_builder = tray_builder.icon(official_icon);
             tray_builder.build(app)?;
+
+            // Daemon watcher di latar belakang: perubahan file
+            // tersinkron otomatis dalam hitungan detik (debounce),
+            // plus scan berkala 60 dtk. Siklus pertama langsung jalan
+            // sehingga perubahan saat aplikasi tertutup ikut tertangkap
+            // sesudah aplikasi dibuka lagi. Tombol Sync now tetap jalan
+            // sebagai jalan pintas manual di atasnya.
+            let watch_service = app.state::<Arc<SyncService>>().inner().clone();
+            let watch_shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            tauri::async_runtime::spawn(async move {
+                let _ = ravaa_drive_desktop::engine::watch::run_watch_loop(
+                    watch_service,
+                    ravaa_drive_desktop::engine::watch::WatchConfig::default(),
+                    watch_shutdown,
+                )
+                .await;
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

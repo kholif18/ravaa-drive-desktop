@@ -166,6 +166,28 @@ export default function App() {
     testConnection();
   }, [loadAll, testConnection]);
 
+  // Segarkan kartu status & koneksi secara berkala — daemon watcher
+  // di background (backend) bisa mengubah antrean/entri tanpa
+  // pengguna menekan apa pun. Hanya status+me yang diperbarui di sini;
+  // field form tidak pernah ditimpa polling.
+  useEffect(() => {
+    const id = setInterval(async () => {
+      try {
+        setStatus(await invoke("get_status"));
+      } catch {
+        // abaikan: loadAll berikutnya akan menampilkan errornya
+      }
+      try {
+        setMe(await invoke("get_me"));
+        setMeError("");
+      } catch (e) {
+        setMe(null);
+        setMeError(String(e));
+      }
+    }, 15000);
+    return () => clearInterval(id);
+  }, []);
+
   // Notifikasi banner hilang sendiri: sukses 4 dtk, error 7 dtk
   // (error lebih lama karena perlu dibaca). Tombol × juga menutupnya.
   useEffect(() => {
