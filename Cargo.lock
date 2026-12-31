@@ -3111,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "ravaa-drive-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "hex",
  "keyring",
@@ -3129,7 +3129,7 @@ dependencies = [
 
 [[package]]
 name = "ravaa-drive-desktop-tauri"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ravaa-drive-desktop",
  "serde",
