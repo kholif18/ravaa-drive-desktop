@@ -54,6 +54,28 @@ impl From<crate::engine::scan::ScanError> for ServiceError {
     }
 }
 
+/// Pesan manusiawi untuk kegagalan terhubung ke server — jauh lebih
+/// berguna di UI daripada teks mentah reqwest
+/// ("error sending request for url …").
+fn friendly_transport_message(server_url: &str) -> String {
+    format!(
+        "Tidak bisa terhubung ke server ({server_url}) — periksa URL server \
+         di Pengaturan, koneksi internet/VPN, dan pastikan server Ravaa sudah menyala"
+    )
+}
+
+/// Terjemahkan error client saat berhadapan dengan pengguna:
+/// transport → petunjuk periksa URL/jaringan; 401 → sesi berakhir.
+fn map_client_error(err: ClientError, server_url: &str) -> ServiceError {
+    match err {
+        ClientError::Transport(_) => ServiceError::Message(friendly_transport_message(server_url)),
+        ClientError::Unauthorized(message) => ServiceError::Message(format!(
+            "sesi berakhir/token ditolak server (401): {message} — masuk lagi di Pengaturan"
+        )),
+        other => ServiceError::Message(other.to_string()),
+    }
+}
+
 /// Pilihan resolusi konflik manual (Milestone 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -241,6 +263,9 @@ impl SyncService {
             config.token_source = TokenSource::Keyring;
         }
         *self.client.write().expect("client lock beracun") = new_client;
+        // Ingat URL server (bukan token — itu di keyring) agar restart
+        // aplikasi bisa menemukan kembali token keyring untuk URL ini.
+        self.state.set_meta("ui_server_url", &config.server_url)?;
         Ok(())
     }
 
@@ -249,7 +274,12 @@ impl SyncService {
     /// jalan seharusnya membiarkan siklus berikutnya mendamaikan isinya
     /// lewat diff (file yang sama di tempat baru terbaca sebagai baru).
     pub fn set_sync_root(&self, root: PathBuf) {
-        self.config.write().expect("config lock beracun").sync_root = root;
+        self.config.write().expect("config lock beracun").sync_root = root.clone();
+        // Best-effort: ingat folder pilihan agar restart aplikasi
+        // kembali ke folder yang sama (kegagalan tulis tidak fatal).
+        let _ = self
+            .state
+            .set_meta("ui_sync_root", &root.display().to_string());
     }
 
     /// Status ringkas untuk UI/tray: antrean, konflik, jeda.
@@ -341,6 +371,9 @@ impl SyncService {
                 ClientError::Unauthorized(message) => ServiceError::Message(format!(
                     "login ditolak server — periksa email/password: {message}"
                 )),
+                ClientError::Transport(_) => {
+                    ServiceError::Message(friendly_transport_message(server_url))
+                }
                 other => ServiceError::Sync(SyncError::Client(other)),
             })?;
         crate::token_store::set_token(server_url, &login.token)
@@ -361,7 +394,11 @@ impl SyncService {
     /// Uji koneksi/token saat ini (`GET /api/auth/me`).
     pub async fn me(&self) -> Result<UserInfo, ServiceError> {
         let client = self.require_client()?;
-        Ok(client.me().await?)
+        let server_url = self.config_snapshot().server_url;
+        client
+            .me()
+            .await
+            .map_err(|e| map_client_error(e, &server_url))
     }
 
     /// Selesaikan satu konflik tercatat dengan pilihan manual pengguna
@@ -491,7 +528,14 @@ impl SyncService {
         }
         let config = self.config_snapshot();
         let client = self.require_client()?;
-        Ok(run_sync(&client, &self.state, &config.sync_root).await?)
+        run_sync(&client, &self.state, &config.sync_root)
+            .await
+            .map_err(|e| match e {
+                SyncError::Client(ClientError::Transport(_)) => {
+                    ServiceError::Message(friendly_transport_message(&config.server_url))
+                }
+                other => ServiceError::Sync(other),
+            })
     }
 }
 
@@ -590,6 +634,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_ke_server_mati_pesannya_manusiawi() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        let err = service
+            .login_and_store("http://127.0.0.1:1", "a@b.id", "salah")
+            .await
+            .expect_err("login ke port mati harus gagal");
+        let text = err.to_string();
+        assert!(text.contains("Tidak bisa terhubung"), "{text}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
+        assert!(
+            !text.contains("transport:"),
+            "teks mentah reqwest bocor: {text}"
+        );
+    }
+
+    #[tokio::test]
     async fn service_ganti_kredensial_tanpa_restart() {
         let dir = tempfile::tempdir().expect("tempdir");
         let service = SyncService::new(test_config(dir.path())).expect("service baru");
@@ -602,6 +663,12 @@ mod tests {
         let cfg = service.config_snapshot();
         assert_eq!(cfg.server_url, "http://127.0.0.1:2713");
         assert_eq!(cfg.token_source, TokenSource::Keyring);
+        // URL tersimpan di meta agar restart aplikasi bisa menemukan
+        // kembali token keyring untuk URL yang sama.
+        assert_eq!(
+            service.state.get_meta("ui_server_url").expect("meta"),
+            Some("http://127.0.0.1:2713".to_string())
+        );
 
         // Token kosong ditolak dan state lama tidak rusak.
         assert!(service

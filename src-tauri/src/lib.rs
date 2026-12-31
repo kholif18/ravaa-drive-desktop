@@ -17,9 +17,7 @@ use commands::{
     open_sync_root, pin_to_sidebar, resolve_conflict, save_settings, set_autostart, set_paused,
     set_selective_roots, sync_now,
 };
-use ravaa_drive_desktop::config::{
-    default_state_db_path, expand_home, DevConfig, TokenSource, DEFAULT_SERVER_URL,
-};
+use ravaa_drive_desktop::config::{default_state_db_path, expand_home, DevConfig, TokenSource};
 use ravaa_drive_desktop::engine::service::SyncService;
 use std::path::Path;
 use std::sync::Arc;
@@ -27,15 +25,52 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 
+/// Config dari pengaturan tersimpan sesi sebelumnya: URL server +
+/// folder dari meta state DB, token dari keyring untuk URL itu.
+/// Inilah yang membuat login cukup dilakukan sekali per mesin.
+fn saved_settings_config() -> Option<DevConfig> {
+    let state_db_path = env_nonempty("RAVA_STATE_DB")
+        .map(|s| expand_home(Path::new(&s)))
+        .unwrap_or_else(default_state_db_path);
+    let db = ravaa_drive_desktop::state::StateDb::open(&state_db_path).ok()?;
+    let server_url = db
+        .get_meta("ui_server_url")
+        .ok()?
+        .filter(|u| !u.trim().is_empty())?;
+    let token = match ravaa_drive_desktop::token_store::get_token(&server_url) {
+        Ok(Some(token)) if !token.trim().is_empty() => token,
+        _ => return None,
+    };
+    let sync_root = db
+        .get_meta("ui_sync_root")
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| expand_home(Path::new("~/Ravaa Drive")));
+    Some(DevConfig {
+        server_url: ravaa_drive_desktop::config::trim_trailing_slash(&server_url),
+        sync_root,
+        token,
+        token_source: TokenSource::Keyring,
+        state_db_path,
+    })
+}
+
 /// Muat config reguler; bila token belum ada sama sekali, bangun config
 /// "belum diatur" agar UI tetap bisa dibuka untuk mengisi Pengaturan
 /// (SyncService menahan client kosong sampai token pertama disimpan).
+/// URL server awal sengaja **kosong** (bukan localhost dev) supaya
+/// pengguna baru tidak menabrak pesan transport ke 127.0.0.1 — field
+/// Pengaturan menunjukkan contoh URL yang harus diisi.
 fn load_config() -> DevConfig {
     match DevConfig::from_env() {
         Ok(config) => config,
         Err(_) => {
-            let server_url =
-                env_nonempty("RAVA_SERVER_URL").unwrap_or_else(|| DEFAULT_SERVER_URL.to_string());
+            if let Some(saved) = saved_settings_config() {
+                return saved;
+            }
+            let server_url = env_nonempty("RAVA_SERVER_URL").unwrap_or_default();
             let sync_root = env_nonempty("RAVA_SYNC_DIR")
                 .map(|s| expand_home(Path::new(&s)))
                 .unwrap_or_else(|| expand_home(Path::new("~/Ravaa Drive")));
@@ -145,9 +180,17 @@ pub fn run() {
                     }
                     _ => {}
                 });
-            if let Some(icon) = app.default_window_icon() {
-                tray_builder = tray_builder.icon(icon.clone());
+            // Ikon tray & window: ikon resmi Ravaa Drive yang sama
+            // dengan ikon installer (src-tauri/icons/icon.png, turunan
+            // frontend/public/icon-512x512.png server) — eksplisit,
+            // tidak bergantung tebakan default_window_icon.
+            let official_icon =
+                tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))
+                    .expect("ikon resmi Ravaa Drive");
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_icon(official_icon.clone());
             }
+            tray_builder = tray_builder.icon(official_icon);
             tray_builder.build(app)?;
             Ok(())
         })
