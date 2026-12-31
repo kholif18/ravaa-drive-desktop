@@ -1407,10 +1407,6 @@ export default function App() {
           <>
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-              <p className="mt-1 text-sm text-[var(--fg)]">
-                Sign in with your account — a device token is created automatically and stored only in
-                the OS keyring.
-              </p>
             </header>
 
             <section className={glassPanel}>
@@ -1426,11 +1422,6 @@ export default function App() {
                   onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
                   placeholder="https://drive.example.com"
                 />
-                <p className={`mt-1 ${subText}`}>
-                  The address of the Ravaa server you deployed. `http://localhost:2713` is only
-                  correct if the server runs on this computer — if nothing serves
-                  that address, login will fail to connect.
-                </p>
               </div>
             </section>
 
@@ -1461,7 +1452,7 @@ export default function App() {
                     onChange={(e) =>
                       setLoginForm({ ...loginForm, password: e.target.value })
                     }
-                    placeholder="Your Ravaa Drive account password"
+                    placeholder="Password"
                     autoComplete="current-password"
                     visible={showLoginPassword}
                     onToggle={() => setShowLoginPassword((v) => !v)}
@@ -1488,13 +1479,6 @@ export default function App() {
                 >
                   {busy === "login" ? "Signing in…" : "Sign in & save token"}
                 </button>
-                <p className={subText}>
-                  No need to add a token manually: the server creates a device token
-                  for this machine at sign-in, and that token is stored only in the OS keyring
-                  (never in a plain file). Revoke the token anytime from the server
-                  admin panel. The manual token field below is only for devices whose
-                  token was created by an admin.
-                </p>
               </div>
             </section>
 
@@ -1512,18 +1496,12 @@ export default function App() {
                     placeholder={
                       pubConfig?.token_present
                         ? "Already stored in the OS keyring — fill only to replace it"
-                        : "Paste a token from the server admin panel (drive scope), or sign in above"
+                        : "Paste device token"
                     }
                     autoComplete="off"
                     visible={showToken}
                     onToggle={() => setShowToken((v) => !v)}
                   />
-                  <p className={`mt-1 ${subText}`}>
-                    Current token source: {pubConfig?.token_source ?? "…"}. If you already
-                    sign in with email/password above, leave this field empty — its token
-                    is already stored automatically. The token is never written to a plain file/
-                    config — OS keyring only.
-                  </p>
                 </div>
                 <div>
                   <label className={labelCls} htmlFor="syncRoot">
@@ -1566,11 +1544,6 @@ export default function App() {
                       Pin to sidebar
                     </button>
                   </div>
-                  <p className={`mt-1 ${subText}`}>
-                    Default: {pubConfig?.default_sync_root ?? "…"} — created automatically by
-                    the app if it doesn't exist yet, and shown in the file manager sidebar once
-                    pinned. After signing in, folder contents are synced from the server right away.
-                  </p>
                 </div>
                 <label className="flex items-center gap-2 text-sm text-slate-200">
                   <input
@@ -1594,10 +1567,6 @@ export default function App() {
                     onChange={(e) => setSelectiveText(e.target.value)}
                     placeholder={"Empty = all folders synced\nDocuments\nPhotos/Family"}
                   />
-                  <p className={`mt-1 ${subText}`}>
-                    Folders not listed are frozen as-is on both sides — not
-                    downloaded, not uploaded, not deleted.
-                  </p>
                   <button
                     type="button"
                     className={`${btnGlass} mt-2`}
@@ -1665,11 +1634,6 @@ export default function App() {
                   </>
                 )}
               </div>
-              <p className={`mt-2 ${subText}`}>
-                Windows & Linux AppImage can update themselves right from here.
-                Linux .deb/.rpm packages can't update themselves — download the latest package
-                from the Releases page when a new version is out.
-              </p>
             </section>
           </>
         )}
