@@ -1,0 +1,22 @@
+[package]
+name = "ravaa-drive-desktop-tauri"
+version = "0.1.0"
+edition = "2021"
+description = "Ravaa Drive Desktop — shell UI Tauri tipis di atas library engine"
+license = "MIT"
+
+# Nama lib mengikuti konvensi scaffold Tauri 2 (dipakai src/main.rs).
+[lib]
+name = "ravaa_drive_desktop_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Engine yang sama persis dengan CLI Milestone 1 — UI tidak punya
+# logika sync sendiri (ROADMAP Milestone 2: "bukan logika ganda").
+ravaa-drive-desktop = { path = ".." }

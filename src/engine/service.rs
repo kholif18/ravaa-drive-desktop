@@ -1,0 +1,576 @@
+//! Service engine untuk UI (Milestone 2) — satu pemilik state yang
+//! dipakai perintah Tauri, tray, dan tombol *Sync now*.
+//!
+//! CLI Milestone 1 dan UI memakai siklus yang persis sama
+//! ([`super::sync::run_sync`]); service ini hanya membungkusnya dengan:
+//! - kepemilikan client + [`StateDb`] yang aman dipakai bersama
+//!   (state DB mengunci koneksinya sendiri per operasi sinkron);
+//! - status ringkas untuk UI/tray (jumlah antrean, konflik, jeda);
+//! - flag Pause/Resume dan penggantian kredensial saat runtime
+//!   (token baru dari Pengaturan langsung berlaku tanpa restart app).
+//!
+//! Batas keras tetap sama: watcher/UI tidak menyentuh jaringan langsung;
+//! semua lewat antrean persisten di state DB.
+
+use crate::client::{ClientError, ServerClient, UserInfo};
+use crate::config::{DevConfig, TokenSource};
+use crate::engine::queue::Operation;
+use crate::engine::scan::{
+    find_paused_dirs, is_paused_path, leaf_name, parent_rel, remote_tree_to_paths, scan_local,
+    scan_remote,
+};
+use crate::engine::sync::{
+    execute_due_queue, run_sync, QueueExecutionReport, SyncError, SyncReport,
+};
+use crate::state::{epoch_now_secs, Entry, EntryKind, EntryState, StateDb};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::RwLock;
+
+/// Error service.
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceError {
+    /// Error konfigurasi/client construction.
+    #[error("{0}")]
+    Message(String),
+    /// Error siklus sync.
+    #[error(transparent)]
+    Sync(#[from] SyncError),
+    /// Error state DB saat membaca status.
+    #[error(transparent)]
+    State(#[from] crate::state::StateError),
+}
+
+impl From<ClientError> for ServiceError {
+    fn from(err: ClientError) -> Self {
+        ServiceError::Message(err.to_string())
+    }
+}
+
+impl From<crate::engine::scan::ScanError> for ServiceError {
+    fn from(err: crate::engine::scan::ScanError) -> Self {
+        ServiceError::Sync(SyncError::Scan(err))
+    }
+}
+
+/// Pilihan resolusi konflik manual (Milestone 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictChoice {
+    /// Pakai versi lokal di path asli (upload menimpa server).
+    Local,
+    /// Pakai versi server (download menimpa lokal).
+    Remote,
+    /// Simpan keduanya: salinan konflik menjadi file tersendiri yang
+    /// ikut tersinkron, orisinal memakai versi lokal.
+    KeepBoth,
+}
+
+/// Cari path salinan konflik milik satu orisinal tercatat:
+/// entri konflik tanpa server_id, satu folder, stem sama, berawalan
+/// `"<stem> (konflik "`. `None` bila tidak ada salinan.
+pub fn find_conflict_copy(entries: &[Entry], path: &str) -> Option<String> {
+    let leaf = leaf_name(path);
+    let stem = match leaf.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => stem,
+        _ => leaf,
+    };
+    let prefix = format!("{stem} (konflik ");
+    entries
+        .iter()
+        .filter(|e| {
+            e.state == EntryState::Conflict
+                && e.server_id.is_none()
+                && e.kind == EntryKind::File
+                && parent_rel(&e.path) == parent_rel(path)
+                && leaf_name(&e.path).starts_with(&prefix)
+        })
+        .map(|e| e.path.clone())
+        .next()
+}
+
+/// Ringkasan antrean untuk satu baris UI.
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueStatusItem {
+    /// ID antrean.
+    pub id: i64,
+    /// Label operasi (hasil `describe`, bukan payload mentah).
+    pub label: String,
+    /// Berapa kali gagal.
+    pub attempts: i64,
+    /// Epoch detik retry berikut; `null` = segera.
+    pub next_retry_at: Option<i64>,
+    /// Error terakhir bila ada.
+    pub last_error: Option<String>,
+}
+
+/// Satu konflik orisinal untuk UI (path + salinannya bila ada).
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictStatus {
+    /// Path file berkonflik.
+    pub path: String,
+    /// Path salinan `(konflik <waktu>)` berisi versi lawan, bila ada.
+    pub copy_path: Option<String>,
+}
+
+/// Status lengkap untuk jendela utama UI — tanpa token apa pun.
+#[derive(Debug, Clone, Serialize)]
+pub struct ServiceStatus {
+    /// URL server yang sedang dipakai.
+    pub server_url: String,
+    /// Folder lokal sinkron.
+    pub sync_root: PathBuf,
+    /// Sumber token (env/keyring/file) — label saja, bukan isinya.
+    pub token_source: String,
+    /// Apakah jeda aktif (sync manual ditolak).
+    pub paused: bool,
+    /// Jumlah entri tersinkron di state.
+    pub entries: usize,
+    /// Konflik orisinal yang tercatat di state (+ salinannya).
+    pub conflicts: Vec<ConflictStatus>,
+    /// Semua path salinan konflik (entri konflik tanpa server_id).
+    pub conflict_copies: Vec<String>,
+    /// Folder yang dijeda sinkronnya (penanda `.ravaapause`); `""` = root.
+    pub paused_prefixes: Vec<String>,
+    /// Selective sync aktif: hanya folder ini yang disinkronkan.
+    /// `None` = semua folder (default).
+    pub selective_roots: Option<Vec<String>>,
+    /// Operasi antrean yang belum selesai.
+    pub queue: Vec<QueueStatusItem>,
+}
+
+/// Service engine yang dipegang UI/Tauri sebagai managed state.
+pub struct SyncService {
+    config: RwLock<DevConfig>,
+    /// `None` = belum ada token (UI pertama jalan; Pengaturan mengisinya).
+    /// Service tetap bisa dibuka untuk status/Pengaturan dalam keadaan ini.
+    client: RwLock<Option<ServerClient>>,
+    /// State DB mengunci koneksinya sendiri per operasi (lihat `state.rs`),
+    /// jadi tanpa mutex tambahan di sini cukup `Send + Sync`.
+    state: StateDb,
+    paused: AtomicBool,
+}
+
+impl SyncService {
+    /// Buat service dari config (client dibangun dari token+URL-nya).
+    pub fn new(config: DevConfig) -> Result<Self, ServiceError> {
+        let client = if config.token.trim().is_empty() {
+            None
+        } else {
+            Some(
+                ServerClient::new(&config.server_url, &config.token)
+                    .map_err(|e| ServiceError::Message(e.to_string()))?,
+            )
+        };
+        let state = StateDb::open(&config.state_db_path)?;
+        Ok(Self {
+            config: RwLock::new(config),
+            client: RwLock::new(client),
+            state,
+            paused: AtomicBool::new(false),
+        })
+    }
+
+    /// Snapshot config saat ini (token ikut — hanya untuk pemakaian
+    /// internal program, jangan pernah diserialisasi ke UI/log).
+    pub fn config_snapshot(&self) -> DevConfig {
+        self.config.read().expect("config lock beracun").clone()
+    }
+
+    /// Ambil client di luar lock (clone murah) untuk awaitable apapun.
+    fn client_snapshot(&self) -> Option<ServerClient> {
+        self.client.read().expect("client lock beracun").clone()
+    }
+
+    /// Client aktif atau error jelas bila token belum diatur.
+    fn require_client(&self) -> Result<ServerClient, ServiceError> {
+        self.client_snapshot().ok_or_else(|| {
+            ServiceError::Message(
+                "token belum diatur — isi Pengaturan (server + token perangkat) dulu".to_string(),
+            )
+        })
+    }
+
+    /// Jedakan/meneruskan sinkronisasi manual.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::SeqCst);
+    }
+
+    /// Status jeda saat ini.
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
+    /// Ganti URL server + token saat runtime (dari Pengaturan UI setelah
+    /// token disimpan ke keyring). Token `None` mempertahankan yang lama
+    /// (mis. hanya ganti URL dengan token keyring yang sudah ada —
+    /// pemanggil wajib memastikan token itu memang untuk URL baru).
+    pub fn apply_credentials(
+        &self,
+        server_url: String,
+        token: Option<String>,
+    ) -> Result<(), ServiceError> {
+        // Token yang dikirim eksplisit tapi kosong adalah kesalahan
+        // pemanggil — jangan sampai "terhapus" diam-diam jadi None.
+        if let Some(t) = &token {
+            if t.trim().is_empty() {
+                return Err(ServiceError::Message(
+                    "token kosong tidak diterapkan".to_string(),
+                ));
+            }
+        }
+        let mut config = self.config.write().expect("config lock beracun");
+        let new_token = token.unwrap_or_else(|| config.token.clone());
+        // Token tetap kosong hanya sah saat memang belum diatur sama
+        // sekali (UI baru menyimpan URL/folder); selain itu client wajib
+        // terbangun sebelum config apa pun diubah.
+        let new_client = if new_token.trim().is_empty() {
+            None
+        } else {
+            Some(
+                ServerClient::new(&server_url, &new_token)
+                    .map_err(|e| ServiceError::Message(e.to_string()))?,
+            )
+        };
+        config.server_url = crate::config::trim_trailing_slash(&server_url);
+        config.token = new_token;
+        if config.token.trim().is_empty() {
+            config.token_source = TokenSource::None;
+        } else {
+            config.token_source = TokenSource::Keyring;
+        }
+        *self.client.write().expect("client lock beracun") = new_client;
+        Ok(())
+    }
+
+    /// Ganti folder lokal sinkron saat runtime (dari pemilih folder UI).
+    /// State DB tidak dipindah — pengguna yang mengganti folder di tengah
+    /// jalan seharusnya membiarkan siklus berikutnya mendamaikan isinya
+    /// lewat diff (file yang sama di tempat baru terbaca sebagai baru).
+    pub fn set_sync_root(&self, root: PathBuf) {
+        self.config.write().expect("config lock beracun").sync_root = root;
+    }
+
+    /// Status ringkas untuk UI/tray: antrean, konflik, jeda.
+    pub async fn status(&self) -> Result<ServiceStatus, ServiceError> {
+        let config = self.config_snapshot();
+        let db = &self.state;
+        let entries = db.list_entries()?;
+        let conflicts = entries
+            .iter()
+            .filter(|e| e.state == EntryState::Conflict && e.server_id.is_some())
+            .map(|e| ConflictStatus {
+                copy_path: find_conflict_copy(&entries, &e.path),
+                path: e.path.clone(),
+            })
+            .collect::<Vec<_>>();
+        let conflict_copies = entries
+            .iter()
+            .filter(|e| e.state == EntryState::Conflict && e.server_id.is_none())
+            .map(|e| e.path.clone())
+            .collect::<Vec<_>>();
+        let paused_prefixes = find_paused_dirs(&config.sync_root).unwrap_or_default();
+        let selective = crate::engine::sync::selective_roots(&self.state)?;
+        let queue = db
+            .list_queue()?
+            .into_iter()
+            .map(|record| QueueStatusItem {
+                label: serde_json::from_str::<Operation>(&record.payload_json)
+                    .map(|op| op.describe())
+                    .unwrap_or_else(|_| record.op.clone()),
+                id: record.id,
+                attempts: record.attempts,
+                next_retry_at: record.next_retry_at,
+                last_error: record.last_error,
+            })
+            .collect();
+        Ok(ServiceStatus {
+            server_url: config.server_url,
+            sync_root: config.sync_root,
+            token_source: config.token_source.label().to_string(),
+            paused: self.is_paused(),
+            entries: entries.len(),
+            conflicts,
+            conflict_copies,
+            paused_prefixes,
+            selective_roots: selective,
+            queue,
+        })
+    }
+
+    /// Daftar folder selective sync saat ini (`None` = semua folder).
+    pub fn selective_roots(&self) -> Result<Option<Vec<String>>, ServiceError> {
+        Ok(crate::engine::sync::selective_roots(&self.state)?)
+    }
+
+    /// Atur selective sync (Milestone 5, opt-in): daftar kosong mencabut
+    /// pilihan (semua folder). Folder yang dicabut dari pilihan dibekukan
+    /// apa adanya — tidak dihapus di kedua sisi oleh engine.
+    pub fn set_selective_roots(
+        &self,
+        roots: Vec<String>,
+    ) -> Result<Option<Vec<String>>, ServiceError> {
+        if roots.is_empty() {
+            Ok(crate::engine::sync::set_selective_roots(&self.state, None)?)
+        } else {
+            Ok(crate::engine::sync::set_selective_roots(
+                &self.state,
+                Some(&roots),
+            )?)
+        }
+    }
+
+    /// Uji koneksi/token saat ini (`GET /api/auth/me`).
+    pub async fn me(&self) -> Result<UserInfo, ServiceError> {
+        let client = self.require_client()?;
+        Ok(client.me().await?)
+    }
+
+    /// Selesaikan satu konflik tercatat dengan pilihan manual pengguna
+    /// (Milestone 4). Memvalidasi pilihan terhadap keadaan segar
+    /// (salinan konflik ditemukan dari state, versi server dari scan
+    /// remote), mengantrekan **satu** operasi komposit idempoten, lalu
+    /// mengeksekusinya lewat antrean yang sama seperti operasi lain.
+    /// Mengembalikan laporan eksekusi antrean (operasi bisa tetap
+    /// tertunda bila offline — resolusi selesai saat flush berikutnya).
+    pub async fn resolve_conflict(
+        &self,
+        path: &str,
+        choice: ConflictChoice,
+    ) -> Result<QueueExecutionReport, ServiceError> {
+        if self.is_paused() {
+            return Err(ServiceError::Message(
+                "sinkronisasi sedang dijeda — lanjutkan dulu untuk menyelesaikan konflik"
+                    .to_string(),
+            ));
+        }
+        let config = self.config_snapshot();
+        let root = config.sync_root.clone();
+        let paused = find_paused_dirs(&root).unwrap_or_default();
+        if is_paused_path(path, &paused) {
+            return Err(ServiceError::Message(format!(
+                "{path} berada di folder yang dijeda (.ravaapause) — cabut jeda dulu"
+            )));
+        }
+        let client = self.require_client()?;
+
+        let entries = self.state.list_entries()?;
+        let base = entries.iter().find(|e| e.path == path).ok_or_else(|| {
+            ServiceError::Message(format!("tidak ada entri tercatat untuk {path}"))
+        })?;
+        if base.state != EntryState::Conflict || base.server_id.is_none() {
+            return Err(ServiceError::Message(format!(
+                "{path} bukan konflik tercatat yang bisa dipilih"
+            )));
+        }
+        let copy_path = find_conflict_copy(&entries, path);
+
+        let tree = scan_remote(&client, None).await?;
+        let remote_map = remote_tree_to_paths(&tree)?;
+        let remote = remote_map.get(path);
+
+        let base_map: std::collections::BTreeMap<String, Entry> =
+            entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+        let local_map = scan_local(&root, &base_map).await?;
+        let local_is_file = local_map
+            .get(path)
+            .map(|e| e.kind == EntryKind::File)
+            .unwrap_or(false);
+
+        let op = match choice {
+            ConflictChoice::Local => {
+                if !local_is_file {
+                    return Err(ServiceError::Message(format!(
+                        "versi lokal {path} tidak ada untuk dipilih"
+                    )));
+                }
+                Operation::ResolveLocal {
+                    path: path.to_string(),
+                    copy_path,
+                }
+            }
+            ConflictChoice::Remote => {
+                let Some(remote) = remote else {
+                    return Err(ServiceError::Message(format!(
+                        "versi server {path} tidak ada (sudah terhapus di server) — pakai versi lokal"
+                    )));
+                };
+                if remote.kind != EntryKind::File {
+                    return Err(ServiceError::Message(format!(
+                        "{path} di server bukan file"
+                    )));
+                }
+                Operation::ResolveRemote {
+                    path: path.to_string(),
+                    copy_path,
+                    server_id: remote.server_id.clone(),
+                    expected_size: remote.size,
+                    expected_hash: remote.content_hash.clone(),
+                    updated_at_remote: remote.updated_at_remote.clone(),
+                }
+            }
+            ConflictChoice::KeepBoth => {
+                let Some(copy) = copy_path else {
+                    return Err(ServiceError::Message(format!(
+                        "tidak ada salinan konflik untuk {path} yang bisa disimpan keduanya"
+                    )));
+                };
+                if !local_is_file || remote.is_none() {
+                    return Err(ServiceError::Message(format!(
+                        "keep both butuh versi lokal dan versi server — salah satu tidak ada untuk {path}"
+                    )));
+                }
+                Operation::KeepBoth {
+                    path: path.to_string(),
+                    copy_path: copy,
+                }
+            }
+        };
+
+        let payload = serde_json::to_string(&op)
+            .map_err(|e| ServiceError::Message(format!("serialisasi resolusi gagal: {e}")))?;
+        let already_queued = self
+            .state
+            .list_queue()?
+            .iter()
+            .any(|r| r.payload_json == payload);
+        if !already_queued {
+            self.state
+                .enqueue(op.kind_name(), &payload, epoch_now_secs())?;
+        }
+        Ok(execute_due_queue(&client, &self.state, &root).await?)
+    }
+
+    /// Jalankan satu siklus sync penuh sekarang.
+    ///
+    /// Menolak bila sedang dijeda — pemanggil menampilkan pesan jeda,
+    /// bukan menjalankan engine diam-diam di belakang pause.
+    pub async fn sync_now(&self) -> Result<SyncReport, ServiceError> {
+        if self.is_paused() {
+            return Err(ServiceError::Message(
+                "sinkronisasi sedang dijeda — lanjutkan dulu untuk Sync now".to_string(),
+            ));
+        }
+        let config = self.config_snapshot();
+        let client = self.require_client()?;
+        Ok(run_sync(&client, &self.state, &config.sync_root).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::TokenSource;
+
+    fn test_config(dir: &std::path::Path) -> DevConfig {
+        DevConfig {
+            server_url: "http://127.0.0.1:1".into(),
+            sync_root: dir.join("sync"),
+            token: "ravaa_dummy-untuk-test-service".into(),
+            token_source: TokenSource::Env,
+            state_db_path: dir.join("state.db"),
+        }
+    }
+
+    #[tokio::test]
+    async fn service_status_awal_dan_pause() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        let status = service.status().await.expect("status");
+        assert_eq!(status.entries, 0);
+        assert!(status.queue.is_empty());
+        assert!(!status.paused);
+
+        service.set_paused(true);
+        assert!(service.is_paused());
+        let err = service
+            .sync_now()
+            .await
+            .expect_err("harus ditolak saat pause");
+        assert!(err.to_string().contains("dijeda"), "{err}");
+
+        service.set_paused(false);
+        assert!(!service.is_paused());
+    }
+
+    #[tokio::test]
+    async fn service_belum_ada_token_tetap_bisa_dibuka() {
+        // UI pertama kali jalan belum punya token: status/Pengaturan
+        // harus tetap bisa dibuka, hanya sync/me yang menolak dengan jelas.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut config = test_config(dir.path());
+        config.token = String::new();
+        config.token_source = TokenSource::None;
+        let service = SyncService::new(config).expect("service tanpa token");
+        assert!(service.status().await.expect("status").queue.is_empty());
+        let err = service
+            .sync_now()
+            .await
+            .expect_err("sync tanpa token harus gagal");
+        assert!(err.to_string().contains("belum diatur"), "{err}");
+
+        // Lalu kredensial pertama bisa diterapkan tanpa restart service.
+        service
+            .apply_credentials(
+                "http://127.0.0.1:2713".into(),
+                Some("ravaa_token-pertama".into()),
+            )
+            .expect("apply token pertama");
+        assert_eq!(service.config_snapshot().token_source, TokenSource::Keyring);
+    }
+
+    #[tokio::test]
+    async fn service_selective_roots_set_get_clear() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        assert_eq!(service.selective_roots().expect("get awal"), None);
+
+        let stored = service
+            .set_selective_roots(vec!["/Dokumen/".into(), "Foto".into(), "Dokumen".into()])
+            .expect("set roots");
+        assert_eq!(
+            stored,
+            Some(vec!["Dokumen".to_string(), "Foto".to_string()]),
+            "normalisasi: slash dibuang dan duplikat digabung"
+        );
+        assert_eq!(service.selective_roots().expect("get sesudah set"), stored);
+        let status = service.status().await.expect("status");
+        assert_eq!(status.selective_roots, stored);
+
+        assert!(service
+            .set_selective_roots(vec!["../kabur".into()])
+            .is_err());
+        assert_eq!(
+            service.selective_roots().expect("get sesudah gagal"),
+            stored,
+            "set yang gagal tidak boleh mengubah pilihan lama"
+        );
+
+        let cleared = service.set_selective_roots(vec![]).expect("clear");
+        assert_eq!(cleared, None);
+        assert_eq!(service.selective_roots().expect("get sesudah clear"), None);
+    }
+
+    #[tokio::test]
+    async fn service_ganti_kredensial_tanpa_restart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = SyncService::new(test_config(dir.path())).expect("service baru");
+        service
+            .apply_credentials(
+                "http://127.0.0.1:2713/".into(),
+                Some("ravaa_token-baru".into()),
+            )
+            .expect("apply kredensial");
+        let cfg = service.config_snapshot();
+        assert_eq!(cfg.server_url, "http://127.0.0.1:2713");
+        assert_eq!(cfg.token_source, TokenSource::Keyring);
+
+        // Token kosong ditolak dan state lama tidak rusak.
+        assert!(service
+            .apply_credentials("http://127.0.0.1:2713".into(), Some("  ".into()))
+            .is_err());
+        let cfg2 = service.config_snapshot();
+        assert_eq!(cfg2.token, cfg.token);
+    }
+}

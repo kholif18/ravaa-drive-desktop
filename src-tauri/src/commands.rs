@@ -1,0 +1,179 @@
+//! Perintah Tauri untuk UI — **tipis**: validasi + teruskan ke
+//! `SyncService`/library engine, lalu bentuk hasil untuk frontend.
+//! Tidak ada logika sync, jaringan, atau konflik di sini; semua di
+//! library yang sama dengan CLI Milestone 1.
+//!
+//! Token hanya transit sesaat dari form Pengaturan ke keyring OS.
+//! Tidak ada perintah yang mengembalikan token ke frontend.
+
+use ravaa_drive_desktop::autostart;
+use ravaa_drive_desktop::client::UserInfo;
+use ravaa_drive_desktop::engine::service::{ConflictChoice, ServiceStatus, SyncService};
+use ravaa_drive_desktop::engine::sync::{QueueExecutionReport, SyncReport};
+use ravaa_drive_desktop::token_store;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Subset config yang aman ditampilkan UI (tanpa token).
+#[derive(Debug, Serialize)]
+pub struct PublicConfig {
+    /// URL server aktif.
+    pub server_url: String,
+    /// Folder lokal sinkron.
+    pub sync_root: String,
+    /// Label sumber token ("keyring OS", "environment", …).
+    pub token_source: String,
+    /// Apakah token sudah diatur (boolean saja — bukan isinya).
+    pub token_present: bool,
+    /// Apakah sedang dijeda.
+    pub paused: bool,
+}
+
+fn public_config(service: &SyncService) -> PublicConfig {
+    let cfg = service.config_snapshot();
+    PublicConfig {
+        server_url: cfg.server_url.clone(),
+        sync_root: cfg.sync_root.display().to_string(),
+        token_source: cfg.token_source.label().to_string(),
+        token_present: !cfg.token.trim().is_empty(),
+        paused: service.is_paused(),
+    }
+}
+
+/// Status ringkas: antrean, konflik, jeda (dari state DB lokal).
+#[tauri::command]
+pub async fn get_status(
+    state: tauri::State<'_, Arc<SyncService>>,
+) -> Result<ServiceStatus, String> {
+    state.status().await.map_err(|e| e.to_string())
+}
+
+/// Uji koneksi + identitas token saat ini.
+#[tauri::command]
+pub async fn get_me(state: tauri::State<'_, Arc<SyncService>>) -> Result<UserInfo, String> {
+    state.me().await.map_err(|e| e.to_string())
+}
+
+/// Jalankan satu siklus sync penuh sekarang (engine yang sama dengan CLI).
+#[tauri::command]
+pub async fn sync_now(state: tauri::State<'_, Arc<SyncService>>) -> Result<SyncReport, String> {
+    state.sync_now().await.map_err(|e| e.to_string())
+}
+
+/// Selesaikan satu konflik tercatat dengan pilihan manual pengguna.
+/// `choice`: `"local"` | `"remote"` | `"keep_both"`.
+#[tauri::command]
+pub async fn resolve_conflict(
+    state: tauri::State<'_, Arc<SyncService>>,
+    path: String,
+    choice: String,
+) -> Result<QueueExecutionReport, String> {
+    let choice = match choice.as_str() {
+        "local" => ConflictChoice::Local,
+        "remote" => ConflictChoice::Remote,
+        "keep_both" => ConflictChoice::KeepBoth,
+        other => return Err(format!("pilihan resolusi tidak dikenal: {other}")),
+    };
+    state
+        .resolve_conflict(&path, choice)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Daftar folder selective sync saat ini (`None` mencapai frontend
+/// sebagai null = semua folder).
+#[tauri::command]
+pub fn get_selective_roots(
+    state: tauri::State<'_, Arc<SyncService>>,
+) -> Result<Option<Vec<String>>, String> {
+    state.selective_roots().map_err(|e| e.to_string())
+}
+
+/// Atur selective sync (kosong = cabut pilihan, semua folder).
+/// Folder yang dicabut dibekukan apa adanya di kedua sisi.
+#[tauri::command]
+pub fn set_selective_roots(
+    state: tauri::State<'_, Arc<SyncService>>,
+    roots: Vec<String>,
+) -> Result<Option<Vec<String>>, String> {
+    state.set_selective_roots(roots).map_err(|e| e.to_string())
+}
+
+/// Jeda/lanjutkan sinkronisasi manual.
+#[tauri::command]
+pub fn set_paused(state: tauri::State<'_, Arc<SyncService>>, paused: bool) -> bool {
+    state.set_paused(paused);
+    state.is_paused()
+}
+
+/// Config publik untuk form Pengaturan.
+#[tauri::command]
+pub fn get_public_config(state: tauri::State<'_, Arc<SyncService>>) -> PublicConfig {
+    public_config(&state)
+}
+
+/// Simpan pengaturan dari form Pengaturan.
+///
+/// Token yang diisi form disimpan **hanya ke keyring OS** (per URL
+/// server), lalu langsung berlaku di service tanpa restart. Form
+/// mengosongkan field token sesudah simpan — UI tidak pernah menerima
+/// token kembali.
+#[tauri::command]
+pub fn save_settings(
+    state: tauri::State<'_, Arc<SyncService>>,
+    server_url: String,
+    token: Option<String>,
+    sync_root: String,
+) -> Result<PublicConfig, String> {
+    let token_input = token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if let Some(token) = &token_input {
+        token_store::set_token(&server_url, token).map_err(|e| e.to_string())?;
+    }
+    state
+        .apply_credentials(server_url, token_input)
+        .map_err(|e| e.to_string())?;
+    let root = sync_root.trim();
+    if !root.is_empty() {
+        state.set_sync_root(PathBuf::from(root));
+    }
+    Ok(public_config(&state))
+}
+
+/// Status autostart saat login untuk binary yang sedang berjalan.
+#[tauri::command]
+pub fn get_autostart() -> Result<bool, String> {
+    let exec = autostart::current_exe_path().map_err(|e| e.to_string())?;
+    Ok(autostart::is_enabled(&exec))
+}
+
+/// Pasang/lepas autostart saat login.
+#[tauri::command]
+pub fn set_autostart(enabled: bool) -> Result<bool, String> {
+    let exec = autostart::current_exe_path().map_err(|e| e.to_string())?;
+    autostart::set_enabled(enabled, &exec).map_err(|e| e.to_string())?;
+    Ok(autostart::is_enabled(&exec))
+}
+
+/// Buka folder sinkron di file manager OS.
+#[tauri::command]
+pub fn open_sync_root(state: tauri::State<'_, Arc<SyncService>>) -> Result<(), String> {
+    let root = state.config_snapshot().sync_root;
+    let mut cmd = if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(&root);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg(&root);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&root);
+        c
+    };
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}

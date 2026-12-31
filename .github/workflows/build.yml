@@ -1,0 +1,88 @@
+# Build paket desktop di CI (Milestone 5).
+#
+# Tauri bundle untuk Windows tidak bisa dibuat dari Linux dev
+# (butuh toolchain MSVC + WebView2 + WiX/NSIS), jadi paket Windows
+# dan macOS dibangun di runner masing-masing sesuai ROADMAP:
+# "Paket Windows di mesin Windows/CI windows-latest".
+#
+# Jalan pada: push tag v* (sekaligus membuat GitHub Release), atau
+# manual lewat tab Actions → Run workflow (artefak saja).
+# Code signing Windows/macOS belum wajib (ROADMAP M5) — SmartScreen /
+# Gatekeeper akan memperingatkan publisher tak dikenal sampai signing
+# menyusul sebelum distribusi publik.
+
+name: build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+          - os: ubuntu-24.04
+            label: Linux
+          - os: macos-latest
+            label: macOS
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf rpm
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix ui
+
+      - name: Build Tauri bundle
+        shell: bash
+        run: ui/node_modules/.bin/tauri build
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ravaa-drive-desktop-${{ matrix.label }}
+          path: target/release/bundle/**
+          if-no-files-found: warn
+
+      - name: Attach to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/bundle/**

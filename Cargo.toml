@@ -1,0 +1,53 @@
+# Workspace: crate engine/CLI di root + shell Tauri di src-tauri (M2).
+# Library engine tetap satu-satunya tempat logika sync — Tauri hanya UI tipis.
+[workspace]
+members = ["src-tauri"]
+resolver = "2"
+
+[package]
+name = "ravaa-drive-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Ravaa Drive Desktop — sync dua arah + offline (Windows dulu)"
+license = "MIT"
+
+# Milestone 0 (ROADMAP.md): library engine terpisah dari binary tipis.
+# UI Tauri (Milestone 2) akan memakai library ini — tidak ada logika ganda.
+[lib]
+name = "ravaa_drive_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ravaa-drive-desktop"
+path = "src/main.rs"
+
+[dependencies]
+# HTTP ke server resmi: JSON + multipart streaming + rustls. Tanpa
+# "gzip" dsb. — cukup untuk kontrak API yang dipakai (docs/DESKTOP-MVP.md §2).
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# State DB lokal (entries + antrean persisten). "bundled" agar tidak
+# bergantung pada SQLite sistem (penting untuk Windows nanti).
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+hex = "0.4"
+tokio = { version = "1", features = ["full"] }
+thiserror = "2"
+# Scan lokal rekursif (Milestone 1) + watcher filesystem (Milestone 3).
+walkdir = "2"
+notify = "9"
+# Token perangkat di keyring OS (Milestone 2) — backend per platform:
+# Windows Credential Manager, Linux Secret Service (ksecretd/gnome-keyring;
+# crypto-rust agar tanpa OpenSSL sistem), macOS Keychain.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[dev-dependencies]
+tempfile = "3"

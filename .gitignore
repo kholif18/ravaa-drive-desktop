@@ -1,0 +1,15 @@
+/target
+# State DB lokal + sidecar WAL-nya (jangan pernah ikut repo)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+# Konfigurasi dev lokal & token — rahasia, tidak pernah plaintext di repo
+.env
+rt.txt
+# Unduhan parsial engine
+*.part
+# UI Tauri (Milestone 2)
+ui/node_modules/
+ui/dist/
+.DS_Store

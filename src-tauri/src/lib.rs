@@ -1,0 +1,152 @@
+//! Shell Tauri 2 (Milestone 2): jendela status + tray di atas
+//! `SyncService` library engine.
+//!
+//! File ini hanya merakit aplikasi (service, perintah, tray, menu) —
+//! semua pekerjaan sync ada di library `ravaa-drive-desktop` yang sama
+//! dengan CLI-nya. Perintah UI hanya meneruskan panggilan (lihat
+//! `commands.rs`).
+//!
+//! Tray: menu *Sync now*, *Jeda/Lanjutkan*, *Keluar*. Tooltip tray
+//! menunjukkan keadaan dasar: idle / menyinkronkan / sesi berakhir /
+//! jumlah konflik — cukup untuk sekilas tanpa membuka jendela.
+
+mod commands;
+
+use commands::{
+    get_autostart, get_me, get_public_config, get_selective_roots, get_status, open_sync_root,
+    resolve_conflict, save_settings, set_autostart, set_paused, set_selective_roots, sync_now,
+};
+use ravaa_drive_desktop::config::{
+    default_state_db_path, expand_home, DevConfig, TokenSource, DEFAULT_SERVER_URL,
+};
+use ravaa_drive_desktop::engine::service::SyncService;
+use std::path::Path;
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::Manager;
+
+/// Muat config reguler; bila token belum ada sama sekali, bangun config
+/// "belum diatur" agar UI tetap bisa dibuka untuk mengisi Pengaturan
+/// (SyncService menahan client kosong sampai token pertama disimpan).
+fn load_config() -> DevConfig {
+    match DevConfig::from_env() {
+        Ok(config) => config,
+        Err(_) => {
+            let server_url =
+                env_nonempty("RAVA_SERVER_URL").unwrap_or_else(|| DEFAULT_SERVER_URL.to_string());
+            let sync_root = env_nonempty("RAVA_SYNC_DIR")
+                .map(|s| expand_home(Path::new(&s)))
+                .unwrap_or_else(|| expand_home(Path::new("~/Ravaa Drive")));
+            let state_db_path = env_nonempty("RAVA_STATE_DB")
+                .map(|s| expand_home(Path::new(&s)))
+                .unwrap_or_else(default_state_db_path);
+            DevConfig {
+                server_url: ravaa_drive_desktop::config::trim_trailing_slash(&server_url),
+                sync_root,
+                token: String::new(),
+                token_source: TokenSource::None,
+                state_db_path,
+            }
+        }
+    }
+}
+
+fn env_nonempty(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn set_tray_tooltip(handle: &tauri::AppHandle, text: &str) {
+    if let Some(tray) = handle.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(text));
+    }
+}
+
+pub fn run() {
+    let service = Arc::new(SyncService::new(load_config()).expect("service engine gagal dibuat"));
+
+    tauri::Builder::default()
+        .manage(service)
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            get_selective_roots,
+            set_selective_roots,
+            get_me,
+            sync_now,
+            resolve_conflict,
+            set_paused,
+            get_public_config,
+            save_settings,
+            get_autostart,
+            set_autostart,
+            open_sync_root,
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            let sync_item = MenuItem::with_id(app, "sync_now", "Sync now", true, None::<&str>)?;
+            let pause_item =
+                MenuItem::with_id(app, "toggle_pause", "Jeda sinkronisasi", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&sync_item, &pause_item, &quit_item])?;
+
+            let pause_for_event = pause_item.clone();
+            let handle_for_tray = handle.clone();
+            let mut tray_builder = TrayIconBuilder::with_id("main")
+                .menu(&menu)
+                .tooltip("Ravaa Drive Desktop")
+                .on_menu_event(move |_app, event| match event.id().as_ref() {
+                    "sync_now" => {
+                        let service = handle_for_tray.state::<Arc<SyncService>>().inner().clone();
+                        set_tray_tooltip(&handle_for_tray, "Ravaa Drive Desktop — menyinkronkan…");
+                        let handle_after = handle_for_tray.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let text = match service.sync_now().await {
+                                Ok(report) => {
+                                    if report.conflicts.is_empty() {
+                                        "Ravaa Drive Desktop — idle".to_string()
+                                    } else {
+                                        format!(
+                                            "Ravaa Drive Desktop — {} konflik menunggu pemeriksaan",
+                                            report.conflicts.len()
+                                        )
+                                    }
+                                }
+                                Err(err) => {
+                                    let msg = err.to_string();
+                                    if msg.contains("401") || msg.contains("belum diatur") {
+                                        "Ravaa Drive Desktop — sesi berakhir, sambungkan ulang"
+                                            .to_string()
+                                    } else {
+                                        "Ravaa Drive Desktop — offline / gagal (lihat jendela)"
+                                            .to_string()
+                                    }
+                                }
+                            };
+                            set_tray_tooltip(&handle_after, &text);
+                        });
+                    }
+                    "toggle_pause" => {
+                        let service = handle_for_tray.state::<Arc<SyncService>>().inner().clone();
+                        let now_paused = !service.is_paused();
+                        service.set_paused(now_paused);
+                        let _ = pause_for_event.set_text(if now_paused {
+                            "Lanjutkan sinkronisasi"
+                        } else {
+                            "Jeda sinkronisasi"
+                        });
+                    }
+                    "quit" => {
+                        handle_for_tray.exit(0);
+                    }
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            tray_builder.build(app)?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error saat menjalankan Ravaa Drive Desktop");
+}
