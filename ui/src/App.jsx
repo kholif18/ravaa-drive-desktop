@@ -694,6 +694,27 @@ export default function App() {
             </header>
 
             <section className={glassPanel}>
+              <h2 className="font-semibold">Server</h2>
+              <div className="mt-3">
+                <label className={labelCls} htmlFor="serverUrl">
+                  URL server Ravaa Drive
+                </label>
+                <input
+                  id="serverUrl"
+                  className={inputCls}
+                  value={form.serverUrl}
+                  onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
+                  placeholder="https://drive.contoh.id"
+                />
+                <p className={`mt-1 ${subText}`}>
+                  Alamat server Ravaa yang sudah kamu deploy. `http://localhost:2713` hanya
+                  benar bila server berjalan di komputer ini — kalau tidak ada server di
+                  alamat itu, login akan gagal terhubung.
+                </p>
+              </div>
+            </section>
+
+            <section className={glassPanel}>
               <h2 className="font-semibold">Masuk ke server</h2>
               <div className="mt-3 space-y-3">
                 <div>
@@ -737,6 +758,13 @@ export default function App() {
                   className={btnPrimary}
                   onClick={handleLogin}
                   disabled={!!busy || !form.serverUrl.trim() || !loginForm.email.trim()}
+                  title={
+                    !form.serverUrl.trim()
+                      ? "Isi URL server di kartu Server di atas dulu"
+                      : !loginForm.email.trim()
+                        ? "Isi email dulu"
+                        : "Masuk dan simpan token perangkat ke keyring OS"
+                  }
                 >
                   {busy === "login" ? "Masuk…" : "Masuk & simpan token"}
                 </button>
@@ -751,21 +779,8 @@ export default function App() {
             </section>
 
             <section className={glassPanel}>
-              <h2 className="font-semibold">Server, token manual & folder</h2>
+              <h2 className="font-semibold">Token manual & folder</h2>
               <form onSubmit={handleSave} className="mt-3 space-y-3">
-                <div>
-                  <label className={labelCls} htmlFor="serverUrl">
-                    URL server
-                  </label>
-                  <input
-                    id="serverUrl"
-                    className={inputCls}
-                    value={form.serverUrl}
-                    onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
-                    placeholder="https://drive.contoh.id"
-                    required
-                  />
-                </div>
                 <div>
                   <label className={labelCls} htmlFor="token">
                     Token perangkat (ravaa_…) — manual
