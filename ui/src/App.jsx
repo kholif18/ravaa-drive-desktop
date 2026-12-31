@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import logoUrl from "./assets/logo.png";
 
 // UI Milestone 5+: glassmorphism gelap + sidebar navigasi.
 //
@@ -86,6 +87,17 @@ export default function App() {
     loadAll();
     testConnection();
   }, [loadAll, testConnection]);
+
+  // Notifikasi banner hilang sendiri: sukses 4 dtk, error 7 dtk
+  // (error lebih lama karena perlu dibaca). Tombol × juga menutupnya.
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(
+      () => setNotice(null),
+      notice.type === "error" ? 7000 : 4000
+    );
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   async function handleSync() {
     setBusy("sync");
@@ -317,9 +329,11 @@ export default function App() {
       {/* ── Sidebar kiri ─────────────────────────────────────────── */}
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/[0.06] bg-[#0A0A0A]/80 p-5 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#2563eb] text-xl font-black text-white shadow-lg shadow-black/40">
-            R
-          </div>
+          <img
+            src={logoUrl}
+            alt=""
+            className="h-11 w-11 shrink-0 drop-shadow-lg"
+          />
           <div className="min-w-0">
             <div className="truncate font-bold">Ravaa Drive</div>
             <div className="truncate text-xs text-[#a1a1aa]">
@@ -371,13 +385,21 @@ export default function App() {
       <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-8">
         {notice && (
           <div
-            className={
+            className={`flex items-start justify-between gap-3 ${
               notice.type === "error"
                 ? "rounded-2xl border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm text-red-100 backdrop-blur-xl"
                 : "rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm text-emerald-100 backdrop-blur-xl"
-            }
+            }`}
           >
-            {notice.text}
+            <span>{notice.text}</span>
+            <button
+              type="button"
+              aria-label="Tutup notifikasi"
+              className="shrink-0 rounded-lg px-1.5 leading-none opacity-70 transition hover:opacity-100"
+              onClick={() => setNotice(null)}
+            >
+              ×
+            </button>
           </div>
         )}
 
@@ -641,9 +663,11 @@ export default function App() {
                   {busy === "login" ? "Masuk…" : "Masuk & simpan token"}
                 </button>
                 <p className={subText}>
-                  Server membuat token perangkat baru untuk mesin ini (tersimpan hanya di
-                  keyring OS — tidak pernah ke file biasa). Cabut tokennya kapan saja dari
-                  panel admin server.
+                  Tidak perlu menambahkan token manual: server membuat token perangkat
+                  baru untuk mesin ini saat masuk, dan token itu hanya disimpan di keyring
+                  OS (tidak pernah ke file biasa). Cabut tokennya kapan saja dari panel
+                  admin server. Field token manual di bawah hanya untuk perangkat yang
+                  tokennya dibuatkan admin.
                 </p>
               </div>
             </section>
@@ -682,8 +706,10 @@ export default function App() {
                     autoComplete="off"
                   />
                   <p className={`mt-1 ${subText}`}>
-                    Sumber token sekarang: {pubConfig?.token_source ?? "…"}. Token tidak
-                    pernah ditulis ke file biasa/config — hanya keyring OS.
+                    Sumber token sekarang: {pubConfig?.token_source ?? "…"}. Bila kamu sudah
+                    masuk dengan email/password di atas, kosongkan field ini — tokennya
+                    sudah tersimpan otomatis. Token tidak pernah ditulis ke file
+                    biasa/config — hanya keyring OS.
                   </p>
                 </div>
                 <div>
