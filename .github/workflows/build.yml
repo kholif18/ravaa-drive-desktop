@@ -81,15 +81,44 @@ jobs:
         working-directory: src-tauri
         run: ../ui/node_modules/.bin/tauri build
 
+      # Hanya artefak bundle jadi — bukan seluruh folder bundle/**
+        # (isi intermediate AppDir/deb/dll. ikut terunggah & tabrakan
+        # nama aset bila diteruskan ke Release; terbukti di run v0.1.0 awal).
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ravaa-drive-desktop-${{ matrix.label }}
-          path: target/release/bundle/**
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*.exe
           if-no-files-found: warn
 
-      - name: Attach to GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+  # Penerbitan GitHub Release dipisah jadi satu job yang jalan
+  # SEKALI sesudah semua build selesai — bukan per-OS dari matrix
+  # (race antar-job memperebutkan release/aset yang sama).
+  release:
+    name: GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ravaa-drive-desktop-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/bundle/**
+          files: |
+            release-assets/**/*.deb
+            release-assets/**/*.rpm
+            release-assets/**/*.AppImage
+            release-assets/**/*.msi
+            release-assets/**/*.exe
+          overwrite_files: true
