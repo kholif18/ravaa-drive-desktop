@@ -13,3 +13,6 @@ rt.txt
 ui/node_modules/
 ui/dist/
 .DS_Store
+# Panduan AI & catatan personal — hanya di mesin ini, tidak untuk repo
+/.opencode/
+/PERSONAL-*.md

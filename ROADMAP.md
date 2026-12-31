@@ -1,19 +1,10 @@
 # Roadmap — ravaa-drive-desktop
 
-Acuan desain: `docs/DESKTOP-MVP.md`. Konvensi kerja: `.opencode/agent/AGENT.md`.
+Acuan desain: `docs/DESKTOP-MVP.md`.
 Prinsip urutan: **engine dulu, UI belakangan; buktikan sinkron di Linux dev,
 kirim ke Windows setelah engine terbukti** — build Tauri Windows dari Linux
 sulit (butuh toolchain MSVC/WebView2), jadi paket Windows dibuat di mesin
 Windows atau CI `windows-latest`. Engine-nya sendiri platform-agnostik.
-
-## Cara mulai (sesi pertama di repo ini)
-
-1. Buka AI agent **di dalam folder ini** (`~/Projects/ravaa-drive-desktop`)
-   agar `.opencode/agent/AGENT.md` termuat otomatis.
-2. Baca `docs/DESKTOP-MVP.md` §1–§4, kerjakan Milestone 0.
-3. Jangan mulai dari UI. UI tanpa engine yang terbukti hanya jadi pajangan.
-
----
 
 ## Milestone 0 — Fondasi & kontrak API ✅ gerbang: client terbukti vs server
 
@@ -179,96 +170,6 @@ test tidak menimpa/menghapus apa pun diam-diam.
 muncul tiap menyalakan laptop tanpa `net use`/WebDAV sama sekali.
 
 ---
-
-## Jalan menuju Rilis Final 1.0
-
-Posisi sekarang (`v0.1.7`): fitur inti lengkap — sinkron dua arah +
-offline, watcher, konflik keep-both + resolusi manual, riwayat versi,
-Shared with me (unduh salinan), selective sync, token keyring, tray,
-autostart, updater bertanda tangan. Yang tersisa menuju **final** bukan
-fitur besar, melainkan keputusan scope, stabilisasi lewat pemakaian
-nyata, dan disiplin rilis.
-
-### Fase 0 — Kunci keputusan scope (sebelum coding apa pun)
-
-- [ ] Platform final: kunci **Windows + Linux saja untuk 1.0** (macOS
-      resmi di luar scope), atau tambah macOS sekarang (biaya: artefak
-      CI tidak masalah, tetapi perlu notarization Apple untuk lolos
-      Gatekeeper dengan mulus).
-- [ ] Code signing Windows: beli sertifikat Authenticode + timestamp
-      (biaya tahunan) **atau** terima peringatan SmartScreen untuk rilis
-      personal. Catatan: signature updater Tauri yang sudah ada berbeda
-      dari code signing OS — yang ini soal reputasi publisher di Windows.
-- [ ] Fitur opsional masuk/tidak ke 1.0: pengelolaan *My Shares* di
-      desktop, hapus versi lama dari UI History, pin folder ke sidebar
-      Windows. Keputusan dicatat di sini; selebihnya masuk backlog
-      pasca-1.0. Multi-akun simultan dalam satu aplikasi: **tidak**
-      (ganti akun berurutan lewat Sign out sudah cukup).
-
-### Fase 1 — Stabilisasi (soak test, bagian terlama)
-
-- [ ] Pemakaian harian nyata 2–4 minggu di host Linux + VM Windows:
-      folder kerja asli, edit dari dua perangkat, offline–online,
-      restart mesin, konflik sungguhan. Semua temuan dicatat sebagai
-      daftar bug; tidak ada fitur baru dibuka selama fase ini.
-- [ ] Uji tepi berisiko tinggi:
-  - state DB hilang/rusak (rename `state.db` → sync pertama tidak boleh
-    duplikat/hilang; beda isi dua sisi menjadi konflik, bukan timpa);
-  - file besar: tentukan batas nyaman upload multipart tunggal vs
-    endpoint chunk server yang sudah ada (`POST /api/files/chunk`),
-    jangan desain protokol baru;
-  - skala folder: catat waktu siklus pada 1 rb dan 10 rb berkas —
-    listing penuh per siklus adalah batas yang diketahui; listing
-    inkremental menurut `updatedAt` hanya dikerjakan di repo server
-    lewat proses normal di sana bila benar-benar jadi bottleneck;
-  - nama unicode/spasi/panjang, permission read-only, disk penuh,
-    server mati di tengah transfer (antrean harus pulih sendiri).
-- [ ] Uji install bersih per platform: Windows 11 (install → login →
-      autostart → update in-app → uninstall: cek sisa entri autostart,
-      token keyring, dan state DB), Linux AppImage + `.deb` (Debian/
-      Ubuntu) + `.rpm` (Fedora) smoke test.
-
-### Fase 2 — Kandidat Rilis (RC)
-
-- [ ] **Feature freeze**: hanya perbaikan bug Fase 1.
-- [ ] Tag `v1.0.0-rc.1`, CI hijau, pasang di mesin utama + VM, soak
-      singkat 3–7 hari.
-- [ ] Release notes ditulis manusia per rilis (fitur, perbaikan,
-      catatan upgrade), checksum artefak dicantumkan di halaman Release.
-- [ ] Dokumentasi disinkronkan dengan perilaku aktual: README
-      (install per OS, troubleshooting token/SmartScreen/lokasi state
-      DB dan cara membackup-nya) dan `docs/DESKTOP-MVP.md`.
-
-### Fase 3 — Final 1.0 (gerbang go/no-go, semua harus "ya")
-
-- [ ] Tidak ada bug kehilangan data terbuka; kebijakan konflik
-      terverifikasi manual lewat UI di dunia nyata.
-- [ ] Upgrade `0.1.7 → 1.0.0` mulus termasuk migrasi state DB; uji
-      backup dan pulihkan folder sinkron dari nol.
-- [ ] Updater terbukti end-to-end (versi lama → versi baru) di Windows
-      dan Linux.
-- [ ] README akurat untuk pengguna baru tanpa bantuan sesi developer.
-
-Tag `v1.0.0` sekali terbit **tidak digerakkan** — perbaikan sesudahnya
-adalah patch `1.0.1`, `1.0.2`, dst. Bila terpaksa membangun ulang tag
-yang sama (mis. sebelum ada pengguna), lakukan sekali secara sadar:
-hapus release + tag, tag ulang di commit final, bangun ulang penuh,
-dan verifikasi `latest.json` sesudahnya.
-
-### Fase 4 — Pasca-1.0
-
-- [ ] Kebijakan patch: bugfix → patch, fitur → minor; tidak ada
-      perubahan perilaku diam-diam.
-- [ ] Saluran laporan bug yang ringan: issue GitHub + ekspor log/status
-      tanpa token (tidak ada telemetri diam-diam).
-- [ ] Backlog pasca-final: macOS, *My Shares* di desktop, hapus versi
-      lama dari UI, pin sidebar Windows, listing inkremental di server.
-
-Perkiraan waktu bersifat kalender, bukan jam coding: Fase 0 sekali
-duduk, Fase 1–2 didominasi masa soak. Langkah terdekat sekarang:
-kunci Fase 0, mulai soak `v0.1.7` sebagai pemakaian harian, dan
-kerjakan tiga uji berisiko dulu (state DB hilang, file besar,
-install bersih).
 
 ## Sengaja TIDAK dikerjakan sampai stabil
 
