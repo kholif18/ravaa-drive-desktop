@@ -1329,7 +1329,7 @@ export default function App() {
               </button>
             </header>
 
-            <section className={glassPanel}>
+            <section className={`${glassPanel} flex min-h-0 flex-1 flex-col`}>
               {!sharedData ? (
                 <p className={`text-sm ${subText}`}>
                   {busy === "shared"
@@ -1342,7 +1342,7 @@ export default function App() {
                   Nothing has been shared with you yet.
                 </p>
               ) : (
-                <>
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
                   {sharedData.folders.length > 0 && (
                     <>
                       <h3 className="text-sm font-semibold">Folder</h3>
@@ -1411,7 +1411,7 @@ export default function App() {
                       </ul>
                     </>
                   )}
-                </>
+                </div>
               )}
             </section>
           </>
