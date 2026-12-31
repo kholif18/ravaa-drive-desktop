@@ -120,24 +120,41 @@ jobs:
           pattern: ravaa-drive-desktop-*
           path: release-assets
 
-      # Tiap OS menghasilkan latest.json sendiri (platform-nya masing-
-      # masing); endpoint updater aplikasi membaca SATU latest.json
-      # dari Release — gabungkan platforms dari semua artefak.
-      - name: Merge latest.json artifacts
+      # Bundler Tauri v2 TIDAK menghasilkan latest.json sendiri
+      # (terbukti di run v0.1.1: hanya .sig yang muncul) — endpoint
+      # updater membaca SATU latest.json dari Release, jadi buat di
+      # sini dari pasangan bundle + .sig per platform.
+      - name: Generate latest.json updater
         run: |
           python3 - <<'PY'
-          import glob, json
-          merged = None
-          for path in sorted(glob.glob("release-assets/**/latest.json", recursive=True)):
-              data = json.load(open(path))
-              if merged is None:
-                  merged = data
-              else:
-                  merged.setdefault("platforms", {}).update(data.get("platforms", {}))
-          if merged:
-              with open("release-assets/latest.json", "w") as fh:
-                  json.dump(merged, fh, indent=2)
-              print("platforms:", sorted(merged.get("platforms", {})))
+          import glob, json, os, urllib.parse, datetime
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          def find(pat):
+              hits = sorted(glob.glob(pat, recursive=True))
+              return hits[0] if hits else None
+          platforms = {}
+          for platform, pat in [
+              ("linux-x86_64", "release-assets/**/*.AppImage"),
+              ("windows-x86_64", "release-assets/**/*.exe"),
+          ]:
+              bundle = find(pat)
+              if bundle:
+                  sig = open(bundle + ".sig").read().strip()
+                  name = urllib.parse.quote(os.path.basename(bundle))
+                  platforms[platform] = {
+                      "signature": sig,
+                      "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  }
+          data = {
+              "version": tag.lstrip("v"),
+              "notes": "Lihat halaman Release untuk catatan perubahan.",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          with open("release-assets/latest.json", "w") as fh:
+              json.dump(data, fh, indent=2)
+          print("platforms:", sorted(platforms))
           PY
 
       - name: Attach to GitHub Release

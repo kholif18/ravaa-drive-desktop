@@ -6,7 +6,7 @@ resolver = "2"
 
 [package]
 name = "ravaa-drive-desktop"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Ravaa Drive Desktop — sync dua arah + offline (Windows dulu)"
 license = "MIT"

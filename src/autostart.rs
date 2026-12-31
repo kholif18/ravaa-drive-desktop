@@ -79,9 +79,23 @@ pub fn is_enabled(exec_path: &Path) -> bool {
     }
 }
 
+/// Pilih path yang ditulis ke entry autostart: di dalam AppImage,
+/// `current_exe` menunjuk ke mount sementara (`/tmp/.mount_…`) yang
+/// hilang sesudah aplikasi keluar — yang stabil adalah file
+/// `.AppImage` itu sendiri dari env `APPIMAGE` yang diset runtime.
+fn resolve_exec_path(appimage: Option<PathBuf>, current: PathBuf) -> PathBuf {
+    match appimage {
+        Some(path) if !path.as_os_str().is_empty() => path,
+        _ => current,
+    }
+}
+
 /// Path executable yang sedang berjalan (untuk `Exec=`/registry).
 pub fn current_exe_path() -> Result<PathBuf, AutostartError> {
-    Ok(std::env::current_exe()?)
+    let appimage = std::env::var_os("APPIMAGE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    Ok(resolve_exec_path(appimage, std::env::current_exe()?))
 }
 
 // ── Linux (.desktop XDG) ─────────────────────────────────────────────
@@ -253,6 +267,27 @@ fn macos_set_enabled(dir: &Path, exec_path: &Path, enabled: bool) -> Result<(), 
 #[cfg(target_os = "macos")]
 fn macos_is_enabled(dir: &Path) -> bool {
     macos_plist_file(dir).is_file()
+}
+
+#[test]
+fn exec_path_menurut_appimage() {
+    // Di dalam AppImage: file .AppImage yang stabil menang.
+    assert_eq!(
+        resolve_exec_path(
+            Some(PathBuf::from("/home/u/Applications/RavaaDrive.AppImage")),
+            PathBuf::from("/tmp/.mount_RavaaAb/ravaa-drive-desktop-tauri")
+        ),
+        PathBuf::from("/home/u/Applications/RavaaDrive.AppImage")
+    );
+    // Di luar AppImage: executable biasa.
+    assert_eq!(
+        resolve_exec_path(None, PathBuf::from("/usr/bin/ravaa-drive-desktop-tauri")),
+        PathBuf::from("/usr/bin/ravaa-drive-desktop-tauri")
+    );
+    assert_eq!(
+        resolve_exec_path(Some(PathBuf::new()), PathBuf::from("/usr/bin/app")),
+        PathBuf::from("/usr/bin/app")
+    );
 }
 
 #[cfg(all(test, target_os = "linux"))]
