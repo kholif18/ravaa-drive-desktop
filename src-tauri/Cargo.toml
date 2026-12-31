@@ -15,6 +15,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
+# Pemilih folder native OS (Milestone 5+ polish) — dialog buka-folder
+# mengikuti file manager masing-masing OS.
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Engine yang sama persis dengan CLI Milestone 1 — UI tidak punya

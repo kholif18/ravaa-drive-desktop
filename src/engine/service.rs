@@ -321,6 +321,43 @@ impl SyncService {
         }
     }
 
+    /// Login email+password ke server: token perangkat baru dibuat
+    /// server (`POST /api/auth/mobile-login`), disimpan **hanya** ke
+    /// keyring OS, lalu langsung berlaku di service ini.
+    ///
+    /// Inilah jalur pengguna perorangan (selain token manual dari panel
+    /// admin untuk perangkat bersama). Password hanya hidup di memori
+    /// selama panggilan ini dan tidak pernah disimpan/dilog.
+    pub async fn login_and_store(
+        &self,
+        server_url: &str,
+        email: &str,
+        password: &str,
+    ) -> Result<UserInfo, ServiceError> {
+        let device_name = format!("Ravaa Drive Desktop ({})", std::env::consts::OS);
+        let login = ServerClient::mobile_login(server_url, email, password, &device_name)
+            .await
+            .map_err(|e| match e {
+                ClientError::Unauthorized(message) => ServiceError::Message(format!(
+                    "login ditolak server — periksa email/password: {message}"
+                )),
+                other => ServiceError::Sync(SyncError::Client(other)),
+            })?;
+        crate::token_store::set_token(server_url, &login.token)
+            .map_err(|e| ServiceError::Message(e.to_string()))?;
+        self.apply_credentials(server_url.to_string(), Some(login.token))?;
+        Ok(login.user)
+    }
+
+    /// Sematkan folder sinkron saat ini ke sidebar file manager OS.
+    /// Mengembalikan `true` bila platform menulis bookmark (Linux);
+    /// platform lain untuk sekarang `false` (lihat modul `bookmarks`).
+    pub fn pin_sync_root_to_sidebar(&self) -> Result<bool, ServiceError> {
+        let root = self.config_snapshot().sync_root;
+        crate::bookmarks::pin_to_file_manager_sidebar(&root)
+            .map_err(|e| ServiceError::Message(e.to_string()))
+    }
+
     /// Uji koneksi/token saat ini (`GET /api/auth/me`).
     pub async fn me(&self) -> Result<UserInfo, ServiceError> {
         let client = self.require_client()?;

@@ -14,6 +14,7 @@
 //!   mode dev M0 hanya env / file `rt.txt` mode 600 (lihat [`config`]).
 
 pub mod autostart;
+pub mod bookmarks;
 pub mod client;
 pub mod config;
 pub mod engine;

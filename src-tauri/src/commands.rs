@@ -22,6 +22,8 @@ pub struct PublicConfig {
     pub server_url: String,
     /// Folder lokal sinkron.
     pub sync_root: String,
+    /// Folder sinkron default (`~/Ravaa Drive`) untuk tombol reset UI.
+    pub default_sync_root: String,
     /// Label sumber token ("keyring OS", "environment", …).
     pub token_source: String,
     /// Apakah token sudah diatur (boolean saja — bukan isinya).
@@ -35,6 +37,11 @@ fn public_config(service: &SyncService) -> PublicConfig {
     PublicConfig {
         server_url: cfg.server_url.clone(),
         sync_root: cfg.sync_root.display().to_string(),
+        default_sync_root: ravaa_drive_desktop::config::expand_home(std::path::Path::new(
+            "~/Ravaa Drive",
+        ))
+        .display()
+        .to_string(),
         token_source: cfg.token_source.label().to_string(),
         token_present: !cfg.token.trim().is_empty(),
         paused: service.is_paused(),
@@ -98,6 +105,28 @@ pub fn set_selective_roots(
     roots: Vec<String>,
 ) -> Result<Option<Vec<String>>, String> {
     state.set_selective_roots(roots).map_err(|e| e.to_string())
+}
+
+/// Login email+password: server membuat token perangkat baru, disimpan
+/// ke keyring OS, langsung berlaku. Password hanya transit di memori.
+#[tauri::command]
+pub async fn login(
+    state: tauri::State<'_, Arc<SyncService>>,
+    server_url: String,
+    email: String,
+    password: String,
+) -> Result<UserInfo, String> {
+    state
+        .login_and_store(&server_url, &email, &password)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Sematkan folder sinkron ke sidebar file manager OS (Linux: bookmark
+/// GTK/KDE; platform lain saat ini `false` — lihat modul `bookmarks`).
+#[tauri::command]
+pub fn pin_to_sidebar(state: tauri::State<'_, Arc<SyncService>>) -> Result<bool, String> {
+    state.pin_sync_root_to_sidebar().map_err(|e| e.to_string())
 }
 
 /// Jeda/lanjutkan sinkronisasi manual.

@@ -1,24 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 
-// UI tipis Milestone 2: hanya memanggil perintah Tauri (commands.rs)
-// yang meneruskan ke SyncService library. Tidak ada logika sync di sini,
-// dan token tidak pernah singgah lebih lama dari submit form Pengaturan.
+// UI Milestone 5+: glassmorphism gelap + sidebar navigasi.
+//
+// UI hanya memanggil perintah Tauri (commands.rs) yang meneruskan ke
+// SyncService library — tidak ada logika sync di sini, dan token hanya
+// transit sesaat dari form ke keyring OS. Tidak ada perintah yang
+// mengembalikan token ke frontend.
 
+const glassPanel =
+  "rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl";
 const btnPrimary =
-  "rounded bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-slate-400";
-const btnSecondary =
-  "rounded border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded-2xl bg-gradient-to-r from-sky-400 to-violet-500 px-4 py-2 font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none";
+const btnGlass =
+  "rounded-xl border border-white/20 bg-white/10 px-4 py-2 font-medium text-slate-100 backdrop-blur transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40";
 const inputCls =
-  "w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none";
-const labelCls = "mb-1 block text-sm font-medium text-slate-700";
+  "w-full rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 backdrop-blur transition focus:border-sky-300/60 focus:outline-none focus:ring-2 focus:ring-sky-400/30";
+const labelCls = "mb-1.5 block text-sm font-medium text-slate-200";
+const subText = "text-xs text-slate-400";
 
 function formatRetry(epochSecs) {
   if (epochSecs == null) return "segera";
   return new Date(epochSecs * 1000).toLocaleString("id-ID");
 }
 
+const NAV = [
+  { id: "status", label: "Status" },
+  { id: "konflik", label: "Konflik" },
+  { id: "pengaturan", label: "Pengaturan" },
+];
+
 export default function App() {
+  const [view, setView] = useState("status");
   const [status, setStatus] = useState(null);
   const [pubConfig, setPubConfig] = useState(null);
   const [me, setMe] = useState(null);
@@ -28,6 +42,7 @@ export default function App() {
   const [resolving, setResolving] = useState("");
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState({ serverUrl: "", syncRoot: "", token: "" });
+  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [selectiveText, setSelectiveText] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -132,6 +147,62 @@ export default function App() {
     setBusy("");
   }
 
+  async function handleLogin() {
+    setBusy("login");
+    setNotice(null);
+    try {
+      const user = await invoke("login", {
+        serverUrl: form.serverUrl.trim(),
+        email: loginForm.email.trim(),
+        password: loginForm.password,
+      });
+      setLoginForm({ email: "", password: "" });
+      setNotice({
+        type: "ok",
+        text: `Masuk sebagai ${user.email} — token perangkat tersimpan di keyring OS.`,
+      });
+      await loadAll();
+      await testConnection();
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handlePickFolder() {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Pilih folder sinkron Ravaa Drive",
+        defaultPath: form.syncRoot || undefined,
+      });
+      if (typeof selected === "string" && selected) {
+        setForm((prev) => ({ ...prev, syncRoot: selected }));
+      }
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    }
+  }
+
+  async function handlePinSidebar() {
+    setBusy("pin");
+    try {
+      const pinned = await invoke("pin_to_sidebar");
+      setNotice({
+        type: "ok",
+        text: pinned
+          ? "Folder sinkron disematkan ke sidebar file manager."
+          : "Penyematan sidebar belum didukung di OS ini — folder default tetap mudah dicari dari profil pengguna.",
+      });
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function handleSave(e) {
     e.preventDefault();
     setBusy("save");
@@ -154,6 +225,30 @@ export default function App() {
       setNotice({ type: "error", text: String(err) });
     } finally {
       setBusy("");
+    }
+  }
+
+  async function handleSaveSelective() {
+    const roots = selectiveText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setBusy("selective");
+    setNotice(null);
+    try {
+      const stored = await invoke("set_selective_roots", { roots });
+      setSelectiveText(stored ? stored.join("\n") : "");
+      setNotice({
+        type: "ok",
+        text: stored
+          ? `Hanya folder berikut yang disinkronkan: ${stored.join(", ")}. Folder lain dibekukan apa adanya (tidak dihapus).`
+          : "Selective sync dicabut — semua folder disinkronkan lagi.",
+      });
+    } catch (e) {
+      setNotice({ type: "error", text: String(e) });
+    } finally {
+      setBusy("");
+      loadAll();
     }
   }
 
@@ -199,30 +294,6 @@ export default function App() {
     }
   }
 
-  async function handleSaveSelective() {
-    const roots = selectiveText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    setBusy("selective");
-    setNotice(null);
-    try {
-      const stored = await invoke("set_selective_roots", { roots });
-      setSelectiveText(stored ? stored.join("\n") : "");
-      setNotice({
-        type: "ok",
-        text: stored
-          ? `Hanya folder berikut yang disinkronkan: ${stored.join(", ")}. Folder lain dibekukan apa adanya (tidak dihapus).`
-          : "Selective sync dicabut — semua folder disinkronkan lagi.",
-      });
-    } catch (e) {
-      setNotice({ type: "error", text: String(e) });
-    } finally {
-      setBusy("");
-      loadAll();
-    }
-  }
-
   async function handleOpenFolder() {
     try {
       await invoke("open_sync_root");
@@ -234,292 +305,474 @@ export default function App() {
   const paused = status?.paused ?? false;
   const queue = status?.queue ?? [];
   const conflicts = status?.conflicts ?? [];
+  const connected = !!me;
+  const connDot = connected
+    ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]"
+    : meError
+      ? "bg-red-400 shadow-[0_0_10px_rgba(248,113,113,0.9)]"
+      : "bg-slate-400";
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto max-w-3xl space-y-6 p-6">
-        <header>
-          <h1 className="text-2xl font-bold">Ravaa Drive Desktop</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {pubConfig
-              ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
-              : "Memuat konfigurasi…"}
-          </p>
-        </header>
+    <div className="flex min-h-screen text-slate-100">
+      {/* ── Sidebar kiri ─────────────────────────────────────────── */}
+      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col gap-6 border-r border-white/10 bg-white/[0.06] p-5 backdrop-blur-2xl">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-400 to-violet-500 text-xl font-black text-white shadow-lg shadow-sky-950/50">
+            R
+          </div>
+          <div className="min-w-0">
+            <div className="truncate font-bold">Ravaa Drive</div>
+            <div className="truncate text-xs text-slate-400">
+              {pubConfig?.server_url ?? "…"}
+            </div>
+          </div>
+        </div>
 
+        <nav className="space-y-1.5">
+          {NAV.map((item) => {
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setView(item.id)}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                  active
+                    ? "border border-white/20 bg-white/15 shadow-lg shadow-black/20"
+                    : "border border-transparent text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                {item.label}
+                {item.id === "konflik" && conflicts.length > 0 && (
+                  <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-xs font-bold text-amber-950">
+                    {conflicts.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto rounded-2xl border border-white/10 bg-black/20 p-3.5 backdrop-blur">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <span className={`h-2.5 w-2.5 rounded-full ${connDot}`} />
+            {connected ? "Terhubung" : meError ? "Offline / token ditolak" : "Memeriksa…"}
+          </div>
+          <div className="mt-1 truncate text-xs text-slate-400">
+            {me ? me.email : meError || "belum dicek"}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">
+            token: {pubConfig?.token_source ?? "…"}
+          </div>
+        </div>
+      </aside>
+
+      {/* ── Konten utama ─────────────────────────────────────────── */}
+      <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-8">
         {notice && (
           <div
             className={
               notice.type === "error"
-                ? "rounded border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
-                : "rounded border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+                ? "rounded-2xl border border-red-300/30 bg-red-400/15 px-4 py-3 text-sm text-red-100 backdrop-blur-xl"
+                : "rounded-2xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-3 text-sm text-emerald-100 backdrop-blur-xl"
             }
           >
             {notice.text}
           </div>
         )}
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Koneksi
-            </div>
-            <div className="mt-1 font-semibold">
-              {me ? "Terhubung" : meError ? "Offline / token ditolak" : "…"}
-            </div>
-            <div className="mt-1 truncate text-xs text-slate-500">
-              {me ? me.email : meError || "belum dicek"}
-            </div>
-          </div>
-          <div className="rounded border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Status
-            </div>
-            <div className="mt-1 font-semibold">{paused ? "Dijeda" : "Aktif"}</div>
-            <div className="mt-1 text-xs text-slate-500">
-              {busy === "sync" ? "menyinkronkan…" : "folder lokal biasa (offline-friendly)"}
-            </div>
-          </div>
-          <div className="rounded border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Antrean
-            </div>
-            <div className="mt-1 font-semibold">{queue.length} operasi</div>
-            <div className="mt-1 text-xs text-slate-500">
-              {status ? `${status.entries} entri tersinkron` : "memuat…"}
-            </div>
-          </div>
-          <div className="rounded border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Konflik
-            </div>
-            <div className="mt-1 font-semibold">{conflicts.length} konflik</div>
-            <div className="mt-1 text-xs text-slate-500">
-              {conflicts.length ? "kedua versi dipertahankan" : "tidak ada"}
-            </div>
-          </div>
-        </section>
-
-        <section className="flex flex-wrap gap-2">
-          <button
-            className={btnPrimary}
-            onClick={handleSync}
-            disabled={!!busy || paused || !pubConfig?.token_present}
-            title={
-              paused
-                ? "Sinkronisasi sedang dijeda"
-                : !pubConfig?.token_present
-                  ? "Atur token di Pengaturan dulu"
-                  : "Jalankan satu siklus sync sekarang"
-            }
-          >
-            {busy === "sync" ? "Menyinkronkan…" : "Sync now"}
-          </button>
-          <button className={btnSecondary} onClick={handleTogglePause} disabled={!!busy}>
-            {paused ? "Lanjutkan" : "Jeda"}
-          </button>
-          <button className={btnSecondary} onClick={handleTest} disabled={!!busy}>
-            Uji koneksi
-          </button>
-          <button className={btnSecondary} onClick={handleOpenFolder} disabled={!!busy}>
-            Buka folder
-          </button>
-          <button
-            className={btnSecondary}
-            onClick={() => {
-              loadAll();
-              testConnection();
-            }}
-            disabled={!!busy}
-          >
-            Muat ulang
-          </button>
-        </section>
-
-        {conflicts.length > 0 && (
-          <section className="rounded border border-amber-300 bg-amber-50 p-4">
-            <h2 className="font-semibold text-amber-900">Konflik — pilih versi</h2>
-            <p className="mt-1 text-sm text-amber-800">
-              Kedua versi dipertahankan apa adanya dan berkas ini dibekukan dari sinkronisasi
-              otomatis sampai kamu memilih. Salinan versi lawan ada sebagai file{" "}
-              <code>(konflik …)</code> di folder yang sama.
-            </p>
-            <ul className="mt-3 space-y-3">
-              {conflicts.map((conflict) => (
-                <li
-                  key={conflict.path}
-                  className="rounded border border-amber-200 bg-white/60 p-3"
-                >
-                  <div className="font-medium text-amber-950">{conflict.path}</div>
-                  {conflict.copy_path && (
-                    <div className="mt-1 text-xs text-amber-800">
-                      Salinan versi lawan: {conflict.copy_path}
-                    </div>
-                  )}
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      className={btnSecondary}
-                      disabled={!!resolving}
-                      onClick={() => handleResolve(conflict.path, "local")}
-                    >
-                      {resolving === `${conflict.path}|local`
-                        ? "Memakai lokal…"
-                        : "Pakai versi lokal"}
-                    </button>
-                    <button
-                      className={btnSecondary}
-                      disabled={!!resolving}
-                      onClick={() => handleResolve(conflict.path, "remote")}
-                      title="Timpa file lokal dengan versi server"
-                    >
-                      {resolving === `${conflict.path}|remote`
-                        ? "Memakai server…"
-                        : "Pakai versi server"}
-                    </button>
-                    <button
-                      className={btnSecondary}
-                      disabled={!!resolving || !conflict.copy_path}
-                      onClick={() => handleResolve(conflict.path, "keep_both")}
-                      title={
-                        conflict.copy_path
-                          ? "Salinan ikut tersinkron sebagai file tersendiri"
-                          : "Tidak ada salinan konflik untuk file ini"
-                      }
-                    >
-                      {resolving === `${conflict.path}|keep_both`
-                        ? "Menyimpan keduanya…"
-                        : "Simpan keduanya"}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {status?.paused_prefixes?.length > 0 && (
-          <section className="rounded border border-slate-300 bg-slate-100 p-4 text-sm text-slate-700">
-            <span className="font-medium">Folder dijeda sinkron:</span>{" "}
-            {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
-            Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
-          </section>
-        )}
-
-        <section className="rounded border border-slate-200 bg-white p-4">
-          <h2 className="font-semibold">Antrean tertunda</h2>
-          {queue.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500">
-              Kosong — semua operasi sudah terkonfirmasi server.
-            </p>
-          ) : (
-            <ul className="mt-2 space-y-2 text-sm">
-              {queue.map((item) => (
-                <li key={item.id} className="border-b border-slate-100 pb-2 last:border-0">
-                  <span className="font-medium">#{item.id}</span> {item.label}
-                  <span className="block text-xs text-slate-500">
-                    gagal {item.attempts}× · retry berikutnya {formatRetry(item.next_retry_at)}
-                    {item.last_error ? ` · terakhir: ${item.last_error}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="rounded border border-slate-200 bg-white p-4">
-          <h2 className="font-semibold">Pengaturan</h2>
-          <form onSubmit={handleSave} className="mt-3 space-y-3">
-            <div>
-              <label className={labelCls} htmlFor="serverUrl">
-                URL server
-              </label>
-              <input
-                id="serverUrl"
-                className={inputCls}
-                value={form.serverUrl}
-                onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
-                placeholder="https://drive.contoh.id"
-                required
-              />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="token">
-                Token perangkat (ravaa_…)
-              </label>
-              <input
-                id="token"
-                type="password"
-                className={inputCls}
-                value={form.token}
-                onChange={(e) => setForm({ ...form, token: e.target.value })}
-                placeholder={
-                  pubConfig?.token_present
-                    ? "Sudah tersimpan di keyring OS — isi hanya bila mengganti"
-                    : "Tempel token dari panel admin server (scope drive)"
-                }
-                autoComplete="off"
-              />
-              <p className="mt-1 text-xs text-slate-500">
-                Sumber token sekarang: {pubConfig?.token_source ?? "…"}.
-                Token tidak pernah ditulis ke file biasa/config — hanya keyring OS.
+        {view === "status" && (
+          <>
+            <header>
+              <h1 className="text-3xl font-bold tracking-tight">Status sinkronisasi</h1>
+              <p className="mt-1 text-sm text-slate-300">
+                {pubConfig
+                  ? `${pubConfig.server_url} · token: ${pubConfig.token_source}`
+                  : "Memuat konfigurasi…"}
               </p>
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="syncRoot">
-                Folder lokal sinkron
-              </label>
-              <input
-                id="syncRoot"
-                className={inputCls}
-                value={form.syncRoot}
-                onChange={(e) => setForm({ ...form, syncRoot: e.target.value })}
-                required
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={autostart ?? false}
-                onChange={handleAutostartChange}
-                disabled={busy === "autostart"}
-              />
-              Jalankan otomatis tiap login (autostart)
-            </label>
-            <div>
-              <label className={labelCls} htmlFor="selectiveRoots">
-                Folder terpilih (selective sync, satu per baris)
-              </label>
-              <textarea
-                id="selectiveRoots"
-                className={inputCls}
-                rows={3}
-                value={selectiveText}
-                onChange={(e) => setSelectiveText(e.target.value)}
-                placeholder={"Kosong = semua folder disinkronkan\nDokumen\nFoto/Keluarga"}
-              />
-              <p className="mt-1 text-xs text-slate-500">
-                Folder yang tidak terdaftar dibekukan apa adanya di kedua sisi — tidak
-                diunduh, tidak diunggah, tidak dihapus.
-              </p>
+            </header>
+
+            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className={glassPanel}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Koneksi
+                </div>
+                <div className="mt-1 font-semibold">
+                  {me ? "Terhubung" : meError ? "Offline / token ditolak" : "…"}
+                </div>
+                <div className={`mt-1 truncate ${subText}`}>
+                  {me ? me.email : meError || "belum dicek"}
+                </div>
+              </div>
+              <div className={glassPanel}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Status
+                </div>
+                <div className="mt-1 font-semibold">{paused ? "Dijeda" : "Aktif"}</div>
+                <div className={`mt-1 ${subText}`}>
+                  {busy === "sync"
+                    ? "menyinkronkan…"
+                    : "folder lokal biasa (offline-friendly)"}
+                </div>
+              </div>
+              <div className={glassPanel}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Antrean
+                </div>
+                <div className="mt-1 font-semibold">{queue.length} operasi</div>
+                <div className={`mt-1 ${subText}`}>
+                  {status ? `${status.entries} entri tersinkron` : "memuat…"}
+                </div>
+              </div>
+              <div className={glassPanel}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Konflik
+                </div>
+                <div className="mt-1 font-semibold">{conflicts.length} konflik</div>
+                <div className={`mt-1 ${subText}`}>
+                  {conflicts.length ? "kedua versi dipertahankan" : "tidak ada"}
+                </div>
+              </div>
+            </section>
+
+            <section className="flex flex-wrap gap-2">
               <button
-                type="button"
-                className={btnSecondary}
-                onClick={handleSaveSelective}
+                className={btnPrimary}
+                onClick={handleSync}
+                disabled={!!busy || paused || !pubConfig?.token_present}
+                title={
+                  paused
+                    ? "Sinkronisasi sedang dijeda"
+                    : !pubConfig?.token_present
+                      ? "Atur token di Pengaturan dulu"
+                      : "Jalankan satu siklus sync sekarang"
+                }
+              >
+                {busy === "sync" ? "Menyinkronkan…" : "Sync now"}
+              </button>
+              <button className={btnGlass} onClick={handleTogglePause} disabled={!!busy}>
+                {paused ? "Lanjutkan" : "Jeda"}
+              </button>
+              <button className={btnGlass} onClick={handleTest} disabled={!!busy}>
+                Uji koneksi
+              </button>
+              <button className={btnGlass} onClick={handleOpenFolder} disabled={!!busy}>
+                Buka folder
+              </button>
+              <button
+                className={btnGlass}
+                onClick={() => {
+                  loadAll();
+                  testConnection();
+                }}
                 disabled={!!busy}
               >
-                {busy === "selective" ? "Menyimpan…" : "Simpan folder terpilih"}
+                Muat ulang
               </button>
-            </div>
-            <button type="submit" className={btnPrimary} disabled={!!busy}>
-              {busy === "save" ? "Menyimpan…" : "Simpan pengaturan"}
-            </button>
-          </form>
-        </section>
+            </section>
 
-        <footer className="text-xs text-slate-500">
-          Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
-          pengendali — engine sync yang sama dengan CLI <code>ravaa-drive-desktop sync</code>.
-        </footer>
+            {status?.paused_prefixes?.length > 0 && (
+              <section className="rounded-2xl border border-white/15 bg-white/[0.07] p-4 text-sm text-slate-300 backdrop-blur-xl">
+                <span className="font-medium text-white">Folder dijeda sinkron:</span>{" "}
+                {status.paused_prefixes.map((p) => (p === "" ? "(root)" : p)).join(", ")}.
+                Cabut penanda <code>.ravaapause</code> di folder itu untuk melanjutkan.
+              </section>
+            )}
+
+            <section className={glassPanel}>
+              <h2 className="font-semibold">Antrean tertunda</h2>
+              {queue.length === 0 ? (
+                <p className={`mt-2 text-sm ${subText}`}>
+                  Kosong — semua operasi sudah terkonfirmasi server.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-sm">
+                  {queue.map((item) => (
+                    <li
+                      key={item.id}
+                      className="border-b border-white/10 pb-2 last:border-0"
+                    >
+                      <span className="font-medium">#{item.id}</span> {item.label}
+                      <span className={`block ${subText}`}>
+                        gagal {item.attempts}× · retry berikutnya{" "}
+                        {formatRetry(item.next_retry_at)}
+                        {item.last_error ? ` · terakhir: ${item.last_error}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <footer className="text-xs text-slate-400">
+              Saat offline, perubahan lokal tetap aman di disk dan antrean. Jendela ini hanya
+              pengendali — engine sync yang sama dengan CLI{" "}
+              <code className="text-slate-300">ravaa-drive-desktop sync</code>.
+            </footer>
+          </>
+        )}
+
+        {view === "konflik" && (
+          <>
+            <header>
+              <h1 className="text-3xl font-bold tracking-tight">Konflik</h1>
+              <p className="mt-1 text-sm text-slate-300">
+                Kedua versi dipertahankan apa adanya sampai kamu memilih — tidak ada yang
+                ditimpa diam-diam.
+              </p>
+            </header>
+
+            {conflicts.length === 0 ? (
+              <section className={glassPanel}>
+                <div className="text-sm text-slate-300">
+                  Tidak ada konflik — semua versi di kedua sisi selaras.
+                </div>
+              </section>
+            ) : (
+              <section className="space-y-3">
+                {conflicts.map((conflict) => (
+                  <div
+                    key={conflict.path}
+                    className="rounded-3xl border border-amber-200/25 bg-amber-400/10 p-5 shadow-[0_8px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl"
+                  >
+                    <div className="font-semibold text-amber-50">{conflict.path}</div>
+                    {conflict.copy_path && (
+                      <div className="mt-1 text-xs text-amber-200/80">
+                        Salinan versi lawan: {conflict.copy_path}
+                      </div>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        className={btnGlass}
+                        disabled={!!resolving}
+                        onClick={() => handleResolve(conflict.path, "local")}
+                      >
+                        {resolving === `${conflict.path}|local`
+                          ? "Memakai lokal…"
+                          : "Pakai versi lokal"}
+                      </button>
+                      <button
+                        className={btnGlass}
+                        disabled={!!resolving}
+                        onClick={() => handleResolve(conflict.path, "remote")}
+                        title="Timpa file lokal dengan versi server"
+                      >
+                        {resolving === `${conflict.path}|remote`
+                          ? "Memakai server…"
+                          : "Pakai versi server"}
+                      </button>
+                      <button
+                        className={btnGlass}
+                        disabled={!!resolving || !conflict.copy_path}
+                        onClick={() => handleResolve(conflict.path, "keep_both")}
+                        title={
+                          conflict.copy_path
+                            ? "Salinan ikut tersinkron sebagai file tersendiri"
+                            : "Tidak ada salinan konflik untuk file ini"
+                        }
+                      >
+                        {resolving === `${conflict.path}|keep_both`
+                          ? "Menyimpan keduanya…"
+                          : "Simpan keduanya"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
+        )}
+
+        {view === "pengaturan" && (
+          <>
+            <header>
+              <h1 className="text-3xl font-bold tracking-tight">Pengaturan</h1>
+              <p className="mt-1 text-sm text-slate-300">
+                Masuk dengan akunmu — token perangkat dibuat otomatis dan hanya disimpan di
+                keyring OS.
+              </p>
+            </header>
+
+            <section className={glassPanel}>
+              <h2 className="font-semibold">Masuk ke server</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label className={labelCls} htmlFor="loginEmail">
+                    Email
+                  </label>
+                  <input
+                    id="loginEmail"
+                    type="email"
+                    className={inputCls}
+                    value={loginForm.email}
+                    onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
+                    placeholder="nama@contoh.id"
+                    autoComplete="username"
+                  />
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="loginPassword">
+                    Password
+                  </label>
+                  <input
+                    id="loginPassword"
+                    type="password"
+                    className={inputCls}
+                    value={loginForm.password}
+                    onChange={(e) =>
+                      setLoginForm({ ...loginForm, password: e.target.value })
+                    }
+                    placeholder="Password akun Ravaa Drive"
+                    autoComplete="current-password"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleLogin();
+                      }
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  onClick={handleLogin}
+                  disabled={!!busy || !form.serverUrl.trim() || !loginForm.email.trim()}
+                >
+                  {busy === "login" ? "Masuk…" : "Masuk & simpan token"}
+                </button>
+                <p className={subText}>
+                  Server membuat token perangkat baru untuk mesin ini (tersimpan hanya di
+                  keyring OS — tidak pernah ke file biasa). Cabut tokennya kapan saja dari
+                  panel admin server.
+                </p>
+              </div>
+            </section>
+
+            <section className={glassPanel}>
+              <h2 className="font-semibold">Server, token manual & folder</h2>
+              <form onSubmit={handleSave} className="mt-3 space-y-3">
+                <div>
+                  <label className={labelCls} htmlFor="serverUrl">
+                    URL server
+                  </label>
+                  <input
+                    id="serverUrl"
+                    className={inputCls}
+                    value={form.serverUrl}
+                    onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
+                    placeholder="https://drive.contoh.id"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="token">
+                    Token perangkat (ravaa_…) — manual
+                  </label>
+                  <input
+                    id="token"
+                    type="password"
+                    className={inputCls}
+                    value={form.token}
+                    onChange={(e) => setForm({ ...form, token: e.target.value })}
+                    placeholder={
+                      pubConfig?.token_present
+                        ? "Sudah tersimpan di keyring OS — isi hanya bila mengganti"
+                        : "Tempel token dari panel admin server (scope drive), atau masuk di atas"
+                    }
+                    autoComplete="off"
+                  />
+                  <p className={`mt-1 ${subText}`}>
+                    Sumber token sekarang: {pubConfig?.token_source ?? "…"}. Token tidak
+                    pernah ditulis ke file biasa/config — hanya keyring OS.
+                  </p>
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="syncRoot">
+                    Folder lokal sinkron
+                  </label>
+                  <div className="flex flex-wrap items-stretch gap-2">
+                    <input
+                      id="syncRoot"
+                      className={`${inputCls} flex-1`}
+                      value={form.syncRoot}
+                      onChange={(e) => setForm({ ...form, syncRoot: e.target.value })}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className={btnGlass}
+                      onClick={handlePickFolder}
+                      title="Pilih folder dengan dialog file manager OS"
+                    >
+                      Pilih…
+                    </button>
+                    <button
+                      type="button"
+                      className={btnGlass}
+                      onClick={() =>
+                        pubConfig?.default_sync_root &&
+                        setForm((prev) => ({ ...prev, syncRoot: pubConfig.default_sync_root }))
+                      }
+                      title="Kembalikan ke folder default"
+                    >
+                      Default
+                    </button>
+                    <button
+                      type="button"
+                      className={btnGlass}
+                      onClick={handlePinSidebar}
+                      disabled={!!busy}
+                      title="Sematkan folder ini ke sidebar file manager (Places/Bookmarks)"
+                    >
+                      Sematkan ke sidebar
+                    </button>
+                  </div>
+                  <p className={`mt-1 ${subText}`}>
+                    Default: {pubConfig?.default_sync_root ?? "…"} — tampil di sidebar file
+                    manager setelah disematkan.
+                  </p>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-slate-200">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-sky-400"
+                    checked={autostart ?? false}
+                    onChange={handleAutostartChange}
+                    disabled={busy === "autostart"}
+                  />
+                  Jalankan otomatis tiap login (autostart)
+                </label>
+                <div>
+                  <label className={labelCls} htmlFor="selectiveRoots">
+                    Folder terpilih (selective sync, satu per baris)
+                  </label>
+                  <textarea
+                    id="selectiveRoots"
+                    className={inputCls}
+                    rows={3}
+                    value={selectiveText}
+                    onChange={(e) => setSelectiveText(e.target.value)}
+                    placeholder={"Kosong = semua folder disinkronkan\nDokumen\nFoto/Keluarga"}
+                  />
+                  <p className={`mt-1 ${subText}`}>
+                    Folder yang tidak terdaftar dibekukan apa adanya di kedua sisi — tidak
+                    diunduh, tidak diunggah, tidak dihapus.
+                  </p>
+                  <button
+                    type="button"
+                    className={`${btnGlass} mt-2`}
+                    onClick={handleSaveSelective}
+                    disabled={!!busy}
+                  >
+                    {busy === "selective" ? "Menyimpan…" : "Simpan folder terpilih"}
+                  </button>
+                </div>
+                <button type="submit" className={btnPrimary} disabled={!!busy}>
+                  {busy === "save" ? "Menyimpan…" : "Simpan pengaturan"}
+                </button>
+              </form>
+            </section>
+          </>
+        )}
       </main>
     </div>
   );
